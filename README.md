@@ -312,3 +312,4 @@ pending IRQ affinity changes from the current boot.
 Wait for `Cleanup complete.` before restarting the basic test from Step 1
 or rerunning the failed measurement. If recovery fails or the problem
 persists, please contact the authors.
+
