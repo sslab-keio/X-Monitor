@@ -1,0 +1,20 @@
+[submodule "build/noble"]
+	path = vanilla/linux
+	url = git://git.launchpad.net/~ubuntu-kernel/ubuntu/+source/linux/+git/noble
+  ignore = dirty
+[submodule "vanilla/netdata"]
+	path = vanilla/netdata
+	url = https://github.com/netdata/netdata.git
+  ignore = dirty
+[submodule "vanilla/mutilate"]
+	path = vanilla/mutilate
+	url = https://github.com/leverich/mutilate.git
+  ignore = dirty
+[submodule "vanilla/memcached"]
+	path = vanilla/memcached
+	url = https://github.com/memcached/memcached.git
+  ignore = dirty
+[submodule "vanilla/llvm"]
+	path = vanilla/llvm
+	url = https://github.com/llvm/llvm-project.git
+  ignore = dirty

@@ -1,0 +1,314 @@
+# X-Monitor: NSDI '27 Artifact Evaluation
+
+## Overview
+
+X-Monitor is a monitoring agent for cloud-native services that leverages the eXpress Data Path (XDP) to achieve low-latency and low-interference monitoring at sub-second intervals.
+
+This repository contains the source code and instructions for reproducing the key experimental results of our NSDI '27 paper **X-Monitor: Cloud-Native Agent for Sub-second Timescale Monitoring**.
+
+
+## Contents
+
+- [Access](#access)
+- [Experimental Environment](#experimental-environment)
+- [1. Getting Started Instructions](#1-getting-started-instructions)
+  - [1.1 Basic Functionality Test](#11-basic-functionality-test)
+  - [1.2 Cleanup](#12-cleanup)
+- [2. Detailed Instructions](#2-detailed-instructions)
+  - [2.1 Artifact Claims](#21-artifact-claims)
+  - [2.2 Before Running Experiments](#22-before-running-experiments)
+  - [2.3 Reproducing Experimental Results](#23-reproducing-experimental-results)
+    - [Claim 1 (Figures 4 and 5)](#-claim-1-figures-4-and-5)
+    - [Claim 2 (Figures 8 and 9)](#-claim-2-figures-8-and-9)
+    - [Claim 3 (Figure 11)](#-claim-3-figure-11)
+- [Troubleshooting](#troubleshooting)
+
+## Access
+
+We provide the Artifact Evaluation Committee (AEC) with two preconfigured
+bare-metal machines, the **Server** and the **Client**. We share access
+instructions and the repository location on each machine separately.
+
+> [!IMPORTANT]
+> To avoid interference, only one evaluator should use the testbed at a time
+> throughout the artifact evaluation.
+
+Open one Bash terminal on each machine at the repository root. Keep both
+terminals open through cleanup.
+
+The scripts use `sudo` on the **Server** to attach and detach the XDP program
+and adjust NIC IRQ affinity. The provided Server has passwordless `sudo`
+enabled, so you will not need to enter a password.
+
+## Experimental Environment
+
+Both machines are ready to use. We have installed the kernels, toolchains,
+dependencies, and patched software and configured the network. AEC reviewers
+can skip setup and proceed to the [Basic Functionality Test](#11-basic-functionality-test).
+
+To build the full environment on your own Server and Client, follow the
+[Manual Setup Guide](docs/setup.md).
+
+### ▪ System Architecture
+
+The **Server** runs Memcached and X-Monitor. The **Client** generates
+application traffic with mutilate and requests metrics over a separate
+network port. Both ports on each machine operate at 100 Gb/s.
+
+```text
+Client                                             Server
+mutilate          <--- TCP workload (MTU 1500) ---> Memcached
+Monitoring client <--- UDP metrics  (MTU 9000) ---> X-Monitor (XDP)
+```
+
+On startup, Memcached registers its metric locations with the patched
+kernel. When a request arrives, the XDP program reads the registered metrics
+through a BPF helper and sends them back in the response packet.
+
+### ▪ Hardware and Software Specifications
+
+Both machines run Ubuntu 24.04 LTS.
+
+| Component | Server | Client |
+| --- | --- | --- |
+| CPU | 2 × Intel Xeon Gold 6330 (56 cores total) | 2 × Intel Xeon Gold 5418Y (48 cores total) |
+| DRAM | 384 GiB DDR4 | 256 GiB DDR5 |
+| NIC | Mellanox ConnectX-6 Dx | Mellanox ConnectX-6 Dx |
+| Linux kernel | 6.8.12+ with X-Monitor patches | 6.8.0-31-generic |
+| Software | X-Monitor, patched Memcached and Netdata | mutilate and monitoring clients |
+
+The Git submodules in [`vanilla/`](vanilla/) pin the upstream revisions.
+[`patches/`](patches/) contains the changes we apply to Linux, LLVM, Memcached, and Netdata on the Server.
+
+## 1. Getting Started Instructions
+
+### 1.1 Basic Functionality Test
+
+**Time:** 5–10 minutes<br>
+**Goal:** Verify that X-Monitor can collect Memcached metrics. Retrieve and display two counters on the Client.
+
+Open a Bash terminal at the repository root on each machine. Keep both
+terminals open through cleanup.
+
+> [!IMPORTANT]
+> Use the dedicated testbed only. Starting X-Monitor replaces any XDP
+> program on the monitoring port.
+
+#### ① Start Memcached · `Run on Server`
+
+```bash
+python3 scripts/getting_started.py server
+```
+
+> **Expected output** &nbsp; `Memcached is ready.` confirms that Memcached has registered its metrics with the kernel.
+
+#### ② Start X-Monitor · `Run on Server`
+
+Press <kbd>Enter</kbd> in the same terminal to compile and attach the XDP program.
+
+> **Expected output** &nbsp; `X-Monitor is ready.` Leave this terminal open and switch to the **Client**.
+
+#### ③ Run the Workload · `Run on Client`
+
+```bash
+python3 scripts/getting_started.py workload
+```
+
+mutilate loads 10,000 records and issues reads for five seconds.
+
+> **Expected output** &nbsp; Look for `Total QPS` and wait for the shell prompt to return.
+
+#### ④ Retrieve Metrics · `Run on Client`
+
+```bash
+python3 scripts/getting_started.py metrics
+```
+
+The Client sends one UDP request to X-Monitor.
+
+> **Expected output** &nbsp; The Client displays two Memcached counters.
+>
+> ```text
+> total_items = 10000
+> total_conns = 3
+> ```
+>
+> The exact values may vary between runs.
+
+### 1.2 Cleanup
+
+Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the **Server** terminal to detach
+X-Monitor and stop Memcached. The Client commands exit on their own.
+
+If a step fails, the Server terminal closes unexpectedly, or cleanup does
+not finish, see [Troubleshooting](#troubleshooting) before retrying.
+
+## 2. Detailed Instructions
+
+### 2.1 Artifact Claims
+
+1. Traditional monitoring agents cannot achieve low-latency and low-interference monitoring (Figures 4 and 5).
+2. X-Monitor achieves low-latency monitoring at sub-second monitoring intervals (Figures 8 and 9).
+3. X-Monitor achieves low performance interference with the monitored application at sub-second monitoring intervals (Figure 11).
+
+### 2.2 Before Running Experiments
+
+#### ▪ Estimated Time
+
+The estimates below cover one run of each claim on the provided testbed.
+Human time covers launching commands, generating plots, and reviewing results.
+Compute time includes startup, measurement, and cleanup.
+
+| Claim | Figures | Human Time | Compute Time |
+| --- | --- | ---: | ---: |
+| [Claim 1](#-claim-1-figures-4-and-5) | 4 and 5 | ~5 min | ~10 min |
+| [Claim 2](#-claim-2-figures-8-and-9) | 8 and 9 | ~5 min | ~40 min |
+| [Claim 3](#-claim-3-figure-11) | 11 | ~5 min | ~45 min |
+| **Total** | | **~15 min** | **~1 h 35 min** |
+
+Monitoring latency takes about one minute of sampling per configuration
+(1 for Claim 1, 24 for Claim 2). Monitoring interference uses five 40-second
+trials per configuration (2 for Claim 1, 11 for Claim 3).
+
+#### ▪ Running Experiments
+
+Run the experiment and plotting commands from the repository root on the
+**Server**. The scripts start workloads and monitoring clients on the
+**Client** over SSH. No separate Client terminal is needed.
+
+We recommend using `tmux` on the **Server** so experiments continue if
+your SSH connection drops.
+
+| Action | Command or keys |
+| --- | --- |
+| Start a session | `tmux new -s xmonitor` |
+| Detach and leave the experiment running | Press <kbd>Ctrl</kbd> + <kbd>b</kbd>, release, then press <kbd>d</kbd> |
+| Reattach after reconnecting to the Server | `tmux attach -t xmonitor` |
+
+The scripts temporarily change NIC IRQ affinity on the Server and print
+`Original IRQ affinity verified` after verifying its restoration.
+
+#### ▪ Experimental Results
+
+On the **Server**, each claim has its own results directory (`data/claimN/`)
+and plot directory (`figures/out/claimN/`), where `N` is the claim number.
+
+- **Monitoring latency** reruns overwrite the CSV files for the same configurations.
+- **Monitoring interference** reruns create a new timestamped directory.
+  The plotting script selects the newest run by default.
+- **Plots** replace the corresponding PDFs when regenerated. Copy any CSVs
+  and PDFs you want to keep before rerunning.
+
+### 2.3 Reproducing Experimental Results
+
+Each claim can be evaluated independently. Run the commands in order on the
+**Server**. Wait for each measurement to finish successfully before plotting.
+
+#### ◆ Claim 1 (Figures 4 and 5)
+
+Measure Netdata with its default scheduling policy and a 100 ms interval.
+Both experiments collect Memcached user metrics.
+
+Run the latency experiment with 2,000 backends.
+
+**Figure 4 · Monitoring latency** · `Run on Server`
+
+```bash
+python3 scripts/monitoring_latency.py --claim 1
+./figures/draw_monitoring_latency.sh --claim 1
+```
+
+> **Expected results** &nbsp; Open `figures/out/claim1/fig4.pdf`. The complementary
+> cumulative distribution function (CCDF) shows the fraction of requests
+> whose latency exceeds each threshold. Look for a nonzero fraction at
+> 100 ms, the monitoring interval. The rightmost marker shows the maximum
+> observed latency.
+
+Run Memcached alone and then with Netdata, without the backend workload.
+
+**Figure 5 · Monitoring interference** · `Run on Server`
+
+```bash
+python3 scripts/monitoring_interference.py --claim 1
+./figures/draw_monitoring_interference.sh --claim 1
+```
+
+> **Expected results** &nbsp; Open `figures/out/claim1/fig5.pdf`. Compare Netdata
+> with **No Monitoring** (dashed line). Expect lower Memcached throughput
+> (left) and higher 99th-percentile read latency (right), though tail latency
+> can vary between runs. Bars show the mean of five trials and error bars
+> show one sample standard deviation.
+
+#### ◆ Claim 2 (Figures 8 and 9)
+
+Compare X-Monitor against three Netdata configurations (default, nice −19,
+and FIFO priority 99). All use a 100 ms monitoring interval.
+
+**Figures 8 and 9 · Monitoring latency** · `Run on Server`
+
+```bash
+python3 scripts/monitoring_latency.py --claim 2
+./figures/draw_monitoring_latency.sh --claim 2
+```
+
+Open `figures/out/claim2/monitoring-latency.pdf`. The top row shows kernel
+metrics and the bottom row shows user metrics. From left to right, the
+panels use 500, 1,000, and 2,000 backends.
+
+> **Expected results** &nbsp; Compare the curves at the same percentile.
+> A curve farther left indicates lower monitoring latency. X-Monitor should
+> stay near the left edge across all six panels, even at 2,000 backends.
+> Follow the breaks in the time axis to see Netdata's longest delays.
+
+#### ◆ Claim 3 (Figure 11)
+
+Measure Memcached performance with and without monitoring for both kernel
+and user metrics. Compare X-Monitor at 100 ms with Netdata at 1,000 ms
+(default) and 100 ms (default, nice, and FIFO).
+
+**Figure 11 · Monitoring interference** · `Run on Server`
+
+```bash
+python3 scripts/monitoring_interference.py --claim 3
+./figures/draw_monitoring_interference.sh --claim 3
+```
+
+Open `figures/out/claim3/fig11.pdf`. From left to right, the panels show
+throughput, average read latency, and 99th-percentile read latency.
+Bars show the mean across five trials and error bars show one sample
+standard deviation. The plotting command prints percentage changes
+relative to **No Monitoring**.
+
+> **Expected results** &nbsp; In both metric groups, X-Monitor's bars should
+> remain close to the dashed baseline. Look for the clearest difference
+> with Netdata at 100 ms in user metrics. A negative throughput change
+> or a positive latency change indicates a slowdown. Use the error bars
+> to judge how much the measurements vary across trials.
+
+## Troubleshooting
+
+### ▪ Interrupted experiments
+
+If SSH disconnects and you were using tmux, [reattach to the session](#22-before-running-experiments)
+to check whether the experiment is still running.
+
+To stop a running test or experiment, press <kbd>Ctrl</kbd> + <kbd>C</kbd>
+once on the **Server** and wait for cleanup to finish.
+
+### ▪ Recover the testbed · `Run on Server`
+
+If a test or experiment exits unexpectedly, XDP attachment fails, a
+monitoring request times out, or cleanup fails, stop any remaining run
+as described above. Then run the following command on the **Server**.
+
+```bash
+python3 scripts/cleanup.py
+```
+
+This stops experiment processes on both machines, detaches XDP from the
+monitoring port, removes stale Memcached registrations, and restores any
+pending IRQ affinity changes from the current boot.
+
+Wait for `Cleanup complete.` before restarting the basic test from Step 1
+or rerunning the failed measurement. If recovery fails or the problem
+persists, please contact the authors.

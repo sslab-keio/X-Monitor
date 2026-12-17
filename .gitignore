@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+
+data/
+figures/out/
+.env
+
+*.o
+*.ko
+*.cmd
+*.mod
+*.mod.c
+.venv
+
+AGENTS.md
+
+build/linux/

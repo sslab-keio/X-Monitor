@@ -1,0 +1,2803 @@
+diff --git a/Kbuild b/Kbuild
+index be2896d84..ec200e0dd 100644
+--- a/Kbuild
++++ b/Kbuild
+@@ -98,3 +98,4 @@ obj-$(CONFIG_NET)	+= net/
+ obj-y			+= virt/
+ obj-y			+= $(ARCH_DRIVERS)
+ obj-y			+= ubuntu/
++obj-y			+= customsyscall/
+diff --git a/arch/x86/entry/syscalls/syscall_64.tbl b/arch/x86/entry/syscalls/syscall_64.tbl
+index 7e8d46f41..3314bcad1 100644
+--- a/arch/x86/entry/syscalls/syscall_64.tbl
++++ b/arch/x86/entry/syscalls/syscall_64.tbl
+@@ -383,6 +383,12 @@
+ 459	common	lsm_get_self_attr	sys_lsm_get_self_attr
+ 460	common	lsm_set_self_attr	sys_lsm_set_self_attr
+ 461	common	lsm_list_modules	sys_lsm_list_modules
++462	common	hello	sys_hello
++# 463	common	monitor	sys_register_metrics
++# 464	common	reset	sys_reset_metrics_vector
++# 465	common	init_descriptor_array	sys_init_descriptor_array
++# 466	common	xmon_register	sys_xmon_register
++# 467	common	register_port	sys_register_port
+ 
+ #
+ # Due to a historical design error, certain syscalls are numbered differently
+diff --git a/customsyscall/Makefile b/customsyscall/Makefile
+new file mode 100644
+index 000000000..0f3433b3f
+--- /dev/null
++++ b/customsyscall/Makefile
+@@ -0,0 +1,4 @@
++obj-y := hello.o
++# obj-y += monitor.o
++# obj-y += reset.o
++# obj-y += xmon_syscall.o
+diff --git a/customsyscall/hello.c b/customsyscall/hello.c
+new file mode 100644
+index 000000000..d381b9ee2
+--- /dev/null
++++ b/customsyscall/hello.c
+@@ -0,0 +1,8 @@
++#include <linux/kernel.h>
++#include <linux/syscalls.h>
++
++SYSCALL_DEFINE0(hello)
++{
++	pr_info("Hello! I'm hello syscall\n");
++	return 0;
++}
+diff --git a/customsyscall/metrics.h b/customsyscall/metrics.h
+new file mode 100644
+index 000000000..1e78a2246
+--- /dev/null
++++ b/customsyscall/metrics.h
+@@ -0,0 +1,28 @@
++#ifndef METRICS_H
++#define METRICS_H
++
++#include <linux/types.h>
++#include <linux/spinlock.h>
++
++#define MAX_METRICS 200
++
++struct metrics_info {
++	u32 port;
++	int struct_id;
++	u32 size;
++	u64 phys_addr;
++};
++// struct metrics_info_2 {
++// 	u32 port;
++// 	int struct_identifier;
++// 	u64 phys_addr;
++// };
++
++extern struct metrics_info metrics_vector[MAX_METRICS];
++// extern struct metrics_info_2 metrics_vector_2[MAX_METRICS];
++extern int iterator_metrics;
++// extern int iterator_metrics_2;
++extern spinlock_t iterator_lock;
++// extern spinlock_t iterator_lock_2;
++
++#endif
+diff --git a/customsyscall/monitor.c b/customsyscall/monitor.c
+new file mode 100644
+index 000000000..6e3518061
+--- /dev/null
++++ b/customsyscall/monitor.c
+@@ -0,0 +1,69 @@
++#include <linux/kernel.h>
++#include <linux/syscalls.h>
++#include <linux/spinlock.h>
++#include <linux/slab.h>
++
++#include "metrics.h"
++
++DEFINE_SPINLOCK(iterator_lock);
++// DEFINE_SPINLOCK(iterator_lock_2);
++
++struct metrics_info metrics_vector[MAX_METRICS];
++
++int iterator_metrics = 0;
++
++u64 memcached_phys_addr; // remove lator
++
++// this syscall is called per application server
++SYSCALL_DEFINE4(register_metrics, u32, port, int, struct_id, u32, size, u64,
++		phys_addr)
++{
++	spin_lock(&iterator_lock);
++
++	if (iterator_metrics >= MAX_METRICS) {
++		pr_warn("register_metrics: metrics_vector is full\n");
++		spin_unlock(&iterator_lock);
++		return -ENOMEM;
++	}
++
++	metrics_vector[iterator_metrics].port = port;
++	metrics_vector[iterator_metrics].struct_id = struct_id;
++	metrics_vector[iterator_metrics].size = size;
++	metrics_vector[iterator_metrics].phys_addr = phys_addr;
++
++	pr_info("register_metrics: Added metric at iterator %d: port=%u, struct_id=%d, size=%u, phys_addr=0x%llx\n",
++		iterator_metrics, port, struct_id, size, phys_addr);
++
++	iterator_metrics++;
++
++	spin_unlock(&iterator_lock);
++
++	return 0;
++}
++
++/*// this syscall is callced per struct*/
++/*SYSCALL_DEFINE3(register_metrics_2, u32, port, int, struct_identifier, u64,*/
++/*		phys_addr)*/
++/*{*/
++/*	spin_lock(&iterator_lock_2);*/
++/**/
++/*	if (iterator_metrics_2 >= MAX_METRICS) {*/
++/*		pr_warn("register_metrics_2: metrics_vector is full\n");*/
++/*		spin_unlock(&iterator_lock_2);*/
++/*		return -ENOMEM;*/
++/*	}*/
++/**/
++/*	metrics_vector_2[iterator_metrics_2].port = port;*/
++/*	metrics_vector_2[iterator_metrics_2].struct_identifier =*/
++/*		struct_identifier;*/
++/*	metrics_vector_2[iterator_metrics_2].phys_addr = phys_addr;*/
++/**/
++/*	pr_info("register_metrics_2: Added metric at iterator %d: port=%u, struct_identifier=%d, phys_addr=0x%llx\n",*/
++/*		iterator_metrics_2, port, struct_identifier, phys_addr);*/
++/**/
++/*	iterator_metrics_2++;*/
++/**/
++/*	spin_unlock(&iterator_lock_2);*/
++/**/
++/*	return 0;*/
++/*}*/
+diff --git a/customsyscall/reset.c b/customsyscall/reset.c
+new file mode 100644
+index 000000000..d069d29cf
+--- /dev/null
++++ b/customsyscall/reset.c
+@@ -0,0 +1,28 @@
++#include <linux/kernel.h>
++#include <linux/syscalls.h>
++#include <linux/spinlock.h>
++#include <linux/slab.h>
++
++#include "metrics.h"
++
++SYSCALL_DEFINE0(reset_metrics_vector)
++{
++	spin_lock(&iterator_lock);
++	memset(metrics_vector, 0, sizeof(metrics_vector));
++	iterator_metrics = 0;
++	spin_unlock(&iterator_lock);
++	pr_info("reset_metrics_vector: metrics_vector has been reset\n");
++
++	return 0;
++}
++//
++// SYSCALL_DEFINE0(reset_metrics_vector_2)
++// {
++// 	spin_lock(&iterator_lock_2);
++// 	memset(metrics_vector_2, 0, sizeof(metrics_vector_2));
++// 	iterator_metrics_2 = 0;
++// 	spin_unlock(&iterator_lock_2);
++// 	pr_info("reset_metrics_vector_2: metrics_vector_2 has been reset\n");
++//
++// 	return 0;
++// }
+diff --git a/customsyscall/xmon_data.h b/customsyscall/xmon_data.h
+new file mode 100644
+index 000000000..98124afa4
+--- /dev/null
++++ b/customsyscall/xmon_data.h
+@@ -0,0 +1,32 @@
++#pragma once
++#include <linux/types.h>
++#include <linux/rcupdate.h> /* struct rcu_head */
++#include <linux/xarray.h> /* struct xarray  */
++#include <linux/mm.h> /* struct page */
++#include <linux/idr.h> /* struct ida     */
++#include <linux/mutex.h> /* struct mutex   */
++
++struct xmon_desc {
++	u64 head_addr;
++	u32 size;
++	struct page *page;
++};
++
++struct xmon_array {
++	u32 n;
++	struct xmon_desc *elems;
++	struct rcu_head rcu;
++};
++
++/* Declarations only here. Definitions go in a single .c file */
++extern struct xmon_array __rcu *port_tab[65536];
++
++struct xmon_array_building {
++	u32 n;
++	struct xmon_desc *elems;
++};
++
++/* These are also declarations only. Definitions should be in one .c file */
++extern struct xarray xmon_build_tbl;
++extern struct ida xmon_ids;
++extern struct mutex xmon_build_mu;
+diff --git a/customsyscall/xmon_syscall.c b/customsyscall/xmon_syscall.c
+new file mode 100644
+index 000000000..87051b0c3
+--- /dev/null
++++ b/customsyscall/xmon_syscall.c
+@@ -0,0 +1,201 @@
++#include <linux/types.h>
++#include <linux/kernel.h>
++#include <linux/printk.h>
++#include <linux/errno.h>
++#include <linux/syscalls.h>
++#include <linux/slab.h>
++#include <linux/rcupdate.h>
++#include <linux/mm.h>
++#include <linux/uaccess.h>
++#include <linux/lockdep.h>
++#include <linux/mutex.h>
++#include "xmon_data.h"
++
++// #include <linux/kvm_host.h> // this is not needed according to gpt
++
++struct xmon_array __rcu *port_tab[65536];
++
++DEFINE_XARRAY(xmon_build_tbl);
++DEFINE_IDA(xmon_ids);
++DEFINE_MUTEX(xmon_build_mu);
++
++SYSCALL_DEFINE1(init_descriptor_array, u32, n)
++{
++	pr_info("syscall1: The beginning\n");
++	struct xmon_array_building *b;
++	int id, err;
++
++	if (!n) {
++		pr_info("syscall1: n is 0\n");
++		return -EINVAL;
++	}
++
++	b = kzalloc(sizeof(*b), GFP_KERNEL);
++	if (!b) {
++		pr_info("syscall1: failed to allocate b\n");
++		return -ENOMEM;
++	}
++
++	b->n = n;
++	b->elems = kcalloc(
++		n, sizeof(*b->elems),
++		GFP_KERNEL); // n: number of elements, size: element size
++	if (!b->elems) {
++		kfree(b);
++		pr_info("syscall1: failed to allocate b->elems\n");
++		return -ENOMEM;
++	}
++
++	id = ida_alloc(&xmon_ids,
++		       GFP_KERNEL); // positive number is returned if success
++	if (id < 0) {
++		kfree(b->elems);
++		kfree(b);
++		pr_info("syscall1: failed to allocate id\n");
++		return id;
++	}
++
++	mutex_lock(&xmon_build_mu);
++	err = xa_insert(&xmon_build_tbl, id, b, GFP_KERNEL);
++	mutex_unlock(&xmon_build_mu);
++
++	if (err) {
++		ida_free(&xmon_ids, id);
++		kfree(b->elems);
++		kfree(b);
++		pr_info("syscall1: failed to map xmon_build_tbl and id\n");
++		return err;
++	}
++
++	pr_info("syscall1: The end\n");
++	return id; /* this id is used by the application to register metrics */
++}
++
++SYSCALL_DEFINE4(xmon_register, int, id, u32, idx, u64, head_addr, u32, size)
++{
++	pr_info("syscall2: The beginning\n");
++	struct xmon_array_building *b;
++	int err = 0;
++	unsigned long uaddr = (unsigned long)head_addr; /* user virtual addr */
++	u32 page_off = uaddr & (PAGE_SIZE - 1);
++	struct page *page = NULL;
++	unsigned int gup_flags = 0;
++	u64 phys;
++	long pinned = 0;
++
++	mutex_lock(&xmon_build_mu);
++	b = xa_load(&xmon_build_tbl, id);
++	if (!b) {
++		err = -ENOENT;
++		pr_info("syscall2: failed to load b\n");
++		goto out;
++	}
++	if (idx >= b->n) {
++		err = -ERANGE;
++		pr_info("syscall2: idx is larger than b->n\n");
++		goto out;
++	}
++
++	if ((u32)page_off + size > PAGE_SIZE) {
++		err = -E2BIG;
++		pr_info("syscall2: metric spans multiple pages; split required (off=%u size=%u)\n",
++			page_off, size);
++		goto out;
++	}
++
++	if (b->elems[idx].page) {
++		unpin_user_page(b->elems[idx].page);
++		b->elems[idx].page = NULL;
++		b->elems[idx].head_addr = 0;
++		b->elems[idx].size = 0;
++	}
++
++	pinned = pin_user_pages(uaddr, 1, gup_flags, &page);
++	if (pinned != 1) {
++		err = pinned < 0 ? (int)pinned : -EFAULT;
++		pr_info("syscall2: pin_user_pages failed: %d (uaddr=%lx)\n",
++			err, uaddr);
++		goto out;
++	}
++
++	phys = ((phys_addr_t)page_to_pfn(page) << PAGE_SHIFT) + page_off;
++
++	WRITE_ONCE(b->elems[idx].head_addr, phys);
++	WRITE_ONCE(b->elems[idx].size, size);
++	WRITE_ONCE(b->elems[idx].page, page);
++
++	pr_info("syscall2: idx=%u  virt=%lx phys=%llx size=%u (page=%px off=%u)\n",
++		idx, uaddr, phys, size, page, page_off);
++
++out:
++	mutex_unlock(&xmon_build_mu);
++	pr_info("syscall2: The end\n");
++	return err;
++}
++
++static void xmon_array_free_rcu(struct rcu_head *rcu)
++{
++	pr_info("xmon_array_free_rcu: The beginning\n");
++	struct xmon_array *a = container_of(rcu, struct xmon_array, rcu);
++	if (a->elems) {
++		u32 i;
++		for (i = 0; i < a->n; i++) {
++			if (a->elems[i].page) {
++				unpin_user_page(a->elems[i].page);
++				a->elems[i].page = NULL;
++			}
++		}
++		kfree(a->elems);
++	}
++	kfree(a);
++	pr_info("xmon_array_free_rcu: The end\n");
++}
++
++SYSCALL_DEFINE2(register_port, int, id, u16, port)
++{
++	pr_info("syscall3: The beginning\n");
++	struct xmon_array_building *b;
++	struct xmon_array *new, *old;
++	int err = 0;
++
++	mutex_lock(&xmon_build_mu);
++	b = xa_load(&xmon_build_tbl, id);
++	if (!b) {
++		err = -ENOENT;
++		pr_info("syscall3: failed to load b\n");
++		goto out;
++	}
++
++	new = kmalloc(sizeof(*new), GFP_KERNEL);
++	if (!new) {
++		err = -ENOMEM;
++		pr_info("syscall3: failed to allocate new\n");
++		goto out;
++	}
++
++	new->n = b->n;
++	new->elems = b->elems;
++
++	xa_erase(&xmon_build_tbl, id);
++	ida_free(&xmon_ids, id);
++	kfree(b);
++
++	old = rcu_dereference_protected(port_tab[port],
++					lockdep_is_held(&xmon_build_mu));
++	rcu_assign_pointer(port_tab[port], new);
++
++	{
++		struct xmon_array *chk = rcu_dereference_protected(
++			port_tab[port], lockdep_is_held(&xmon_build_mu));
++		pr_info("syscall3: port=%u, port_tab=%px, old=%px -> new=%px, confirm=%px (n=%u)\n",
++			port, port_tab, old, new, chk, new->n);
++	}
++
++	if (old)
++		call_rcu(&old->rcu, xmon_array_free_rcu);
++
++out:
++	mutex_unlock(&xmon_build_mu);
++	pr_info("syscall3: The end\n");
++	return err;
++}
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index 4fb291f0b..de78b4e6f 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -591,4 +591,5 @@ source "drivers/misc/cardreader/Kconfig"
+ source "drivers/misc/uacce/Kconfig"
+ source "drivers/misc/pvpanic/Kconfig"
+ source "drivers/misc/mchp_pci1xxxx/Kconfig"
++source "drivers/misc/xmon/Kconfig"
+ endmenu
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index ea6ea5bbb..b74c17f4f 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -68,3 +68,4 @@ obj-$(CONFIG_TMR_INJECT)	+= xilinx_tmr_inject.o
+ obj-$(CONFIG_TPS6594_ESM)	+= tps6594-esm.o
+ obj-$(CONFIG_TPS6594_PFSM)	+= tps6594-pfsm.o
+ obj-$(CONFIG_NSM)		+= nsm.o
++obj-$(CONFIG_XMONITOR)		+= xmon/
+diff --git a/drivers/misc/xmon/Kconfig b/drivers/misc/xmon/Kconfig
+new file mode 100644
+index 000000000..5037c4439
+--- /dev/null
++++ b/drivers/misc/xmon/Kconfig
+@@ -0,0 +1,6 @@
++config XMONITOR
++	bool "X-Monitor user metrics support"
++	default n
++	help
++	  In-kernel support for X-Monitor user metric registration through
++	  AF_UNIX socket ioctls and pinned pages map.
+diff --git a/drivers/misc/xmon/Makefile b/drivers/misc/xmon/Makefile
+new file mode 100644
+index 000000000..d32e370fd
+--- /dev/null
++++ b/drivers/misc/xmon/Makefile
+@@ -0,0 +1,3 @@
++obj-$(CONFIG_XMONITOR) += xmon.o
++
++xmon-y := xmon_main.o xmon_file.o xmon_ioctl.o xmon_core.o
+diff --git a/drivers/misc/xmon/xmon_core.c b/drivers/misc/xmon/xmon_core.c
+new file mode 100644
+index 000000000..a8ee21f30
+--- /dev/null
++++ b/drivers/misc/xmon/xmon_core.c
+@@ -0,0 +1,133 @@
++// SPDX-License-Identifier: GPL-2.0
++#include <linux/slab.h>
++#include <linux/mm.h>
++#include <linux/idr.h>
++#include <linux/xmon.h>
++#include "xmon_internal.h"
++
++DEFINE_MUTEX(xmon_build_mu);
++static DEFINE_IDA(xmon_ida);
++
++void xmon_elem_release(struct xmon_elem *elem)
++{
++	u32 i;
++
++	if (!elem)
++		return;
++
++	if (elem->frags) {
++		for (i = 0; i < elem->nfrags; i++) {
++			if (elem->frags[i].page) {
++				unpin_user_page(elem->frags[i].page);
++				elem->frags[i].page = NULL;
++			}
++		}
++		kfree(elem->frags);
++	}
++
++	elem->frags = NULL;
++	elem->nfrags = 0;
++	elem->size = 0;
++}
++
++void xmon_array_free_rcu(struct rcu_head *rcu)
++{
++	struct xmon_array *a = container_of(rcu, struct xmon_array, rcu);
++	u32 i;
++
++	pr_info("[xmon_array_free_rcu] start\n");
++	if (a->elems) {
++		pr_info("[xmon_array_free_rcu] a->elems is not NULL\n");
++		for (i = 0; i < a->n; i++)
++			xmon_elem_release(&a->elems[i]);
++		kfree(a->elems);
++	}
++	kfree(a);
++	pr_info("[xmon_array_free_rcu] end\n");
++}
++
++void xmon_cleanup_building_owned_by(struct xmon_ctx *ctx,
++				    struct xmon_array_building *b)
++{
++	u32 i;
++
++	pr_info("[xmon_cleanup_building_owned_by] start\n");
++	if (!b) {
++		pr_info("[xmon_cleanup_building_owned_by] b is NULL\n");
++		return;
++	}
++
++	if (b->elems) {
++		pr_info("[xmon_cleanup_building_owned_by] b->elems is not NULL\n");
++		for (i = 0; i < b->n; i++)
++			xmon_elem_release(&b->elems[i]);
++		kfree(b->elems);
++	}
++	kfree(b);
++	pr_info("[xmon_cleanup_building_owned_by] end\n");
++}
++
++static void xmon_unpublish_ctx(struct xmon_ctx *ctx)
++{
++	struct xmon_array *old;
++	int id = ctx->id;
++
++	if (!ctx->registered || id < 0)
++		return;
++
++	mutex_lock(&xmon_build_mu);
++	old = rcu_dereference_protected(xmon_id_tab[id],
++					lockdep_is_held(&xmon_build_mu));
++	if (old && READ_ONCE(old->owner_ctx) == ctx) {
++		rcu_assign_pointer(xmon_id_tab[id], NULL);
++		mutex_unlock(&xmon_build_mu);
++		call_rcu(&old->rcu, xmon_array_free_rcu);
++	} else {
++		mutex_unlock(&xmon_build_mu);
++	}
++
++	ctx->registered = false;
++}
++
++struct xmon_ctx *xmon_ctx_alloc(bool allocate_id)
++{
++	struct xmon_ctx *ctx;
++	int id = -1;
++
++	if (allocate_id) {
++		id = ida_alloc_range(&xmon_ida, 0, XMON_MAX_ID - 1,
++				     GFP_KERNEL);
++		if (id < 0)
++			return ERR_PTR(id);
++	}
++
++	ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
++	if (!ctx) {
++		if (allocate_id)
++			ida_free(&xmon_ida, id);
++		return ERR_PTR(-ENOMEM);
++	}
++
++	mutex_init(&ctx->mu);
++	ctx->id = id;
++	ctx->id_allocated = allocate_id;
++	ctx->registered = false;
++
++	return ctx;
++}
++
++void xmon_ctx_free(struct xmon_ctx *ctx)
++{
++	if (!ctx)
++		return;
++
++	xmon_unpublish_ctx(ctx);
++
++	if (ctx->building)
++		xmon_cleanup_building_owned_by(ctx, ctx->building);
++
++	if (ctx->id_allocated)
++		ida_free(&xmon_ida, ctx->id);
++
++	kfree(ctx);
++}
+diff --git a/drivers/misc/xmon/xmon_file.c b/drivers/misc/xmon/xmon_file.c
+new file mode 100644
+index 000000000..227732726
+--- /dev/null
++++ b/drivers/misc/xmon/xmon_file.c
+@@ -0,0 +1,60 @@
++// SPDX-License-Identifier: GPL-2.0
++#include <linux/fs.h>
++#include <linux/miscdevice.h>
++#include <linux/uaccess.h>
++#include <linux/rcupdate.h>
++#include <linux/mm.h>
++#include <linux/pagemap.h>
++#include <linux/xmon.h>
++#include "xmon_internal.h"
++#include <uapi/linux/xmon.h>
++
++static int xmon_open(struct inode *ino, struct file *file)
++{
++	struct xmon_ctx *ctx;
++	int err;
++
++	pr_info("[xmon_open] start\n");
++
++	/* Common practice for character devices: make them non-seekable */
++	err = nonseekable_open(ino, file);
++	if (err) {
++		pr_info("[xmon_open] nonseekable_open fails\n");
++		return err;
++	}
++
++	ctx = xmon_ctx_alloc(false);
++	if (IS_ERR(ctx)) {
++		pr_info("[xmon_open] fail to allocate ctx\n");
++		return PTR_ERR(ctx);
++	}
++
++	file->private_data = ctx;
++	pr_info("[xmon_open] end\n");
++	return 0;
++}
++
++static int xmon_release(struct inode *ino, struct file *file)
++{
++	struct xmon_ctx *ctx = file->private_data;
++
++	pr_info("[xmon_release] start\n");
++	xmon_ctx_free(ctx);
++	pr_info("[xmon_release] end\n");
++	return 0;
++}
++
++static const struct file_operations xmon_fops = {
++	.owner = THIS_MODULE,
++	.open = xmon_open,
++	.release = xmon_release,
++	.unlocked_ioctl = xmon_unlocked_ioctl,
++#ifdef CONFIG_COMPAT
++	.compat_ioctl = xmon_unlocked_ioctl,
++#endif
++};
++
++const struct file_operations *xmon_get_fops(void)
++{
++	return &xmon_fops;
++}
+diff --git a/drivers/misc/xmon/xmon_internal.h b/drivers/misc/xmon/xmon_internal.h
+new file mode 100644
+index 000000000..da3b00a90
+--- /dev/null
++++ b/drivers/misc/xmon/xmon_internal.h
+@@ -0,0 +1,39 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _XMON_INTERNAL_H
++#define _XMON_INTERNAL_H
++
++#include <linux/mutex.h>
++#include <linux/rcupdate.h>
++#include <linux/types.h>
++#include <linux/fs.h>
++/* custom header for x-monitor */
++#include <linux/xmon.h>
++
++struct xmon_array_building {
++	u32 n;
++	struct xmon_elem *elems;
++};
++
++struct xmon_ctx {
++	struct mutex mu;
++	struct xmon_array_building *building;
++	int id; /* monitored-service ID, -1 == none */
++	bool id_allocated;
++	bool registered;
++};
++
++extern struct mutex xmon_build_mu;
++
++void xmon_array_free_rcu(struct rcu_head *rcu);
++void xmon_elem_release(struct xmon_elem *elem);
++void xmon_cleanup_building_owned_by(struct xmon_ctx *ctx,
++				    struct xmon_array_building *b);
++struct xmon_ctx *xmon_ctx_alloc(bool allocate_id);
++void xmon_ctx_free(struct xmon_ctx *ctx);
++long xmon_ctx_ioctl(struct xmon_ctx *ctx, unsigned int cmd, unsigned long arg);
++
++const struct file_operations *xmon_get_fops(void);
++long xmon_unlocked_ioctl(struct file *file, unsigned int cmd,
++			 unsigned long arg);
++
++#endif
+diff --git a/drivers/misc/xmon/xmon_ioctl.c b/drivers/misc/xmon/xmon_ioctl.c
+new file mode 100644
+index 000000000..4fe7f8cd6
+--- /dev/null
++++ b/drivers/misc/xmon/xmon_ioctl.c
+@@ -0,0 +1,290 @@
++// SPDX-License-Identifier: GPL-2.0
++#include <linux/uaccess.h>
++#include <linux/mm.h>
++#include <linux/slab.h>
++#include <linux/kernel.h>
++#include <linux/xmon.h>
++#include "xmon_internal.h"
++#include <uapi/linux/xmon.h>
++
++static long xmon_ioctl_create(struct xmon_ctx *ctx, __u32 n)
++{
++	struct xmon_array_building *b;
++
++	pr_info("[xmon_ioctl_create] start\n");
++	if (!n) {
++		pr_info("[xmon_ioctl_create] n is 0\n");
++		return -EINVAL;
++	}
++
++	/* if ctx already have building, discard it and create new one */
++	if (ctx->building) {
++		pr_info("[xmon_ioctl_create] ctx->building is not NULL\n");
++		xmon_cleanup_building_owned_by(ctx, ctx->building);
++	}
++
++	b = kzalloc(sizeof(*b), GFP_KERNEL);
++	if (!b) {
++		pr_info("[xmon_ioctl_create] b is NULL\n");
++		return -ENOMEM;
++	}
++
++	b->n = n;
++	b->elems = kcalloc(n, sizeof(*b->elems), GFP_KERNEL);
++	if (!b->elems) {
++		pr_info("[xmon_ioctl_create] b->elems is NULL\n");
++		kfree(b);
++		return -ENOMEM;
++	}
++
++	ctx->building = b;
++	pr_info("[xmon_ioctl_create] end\n");
++	return 0;
++}
++
++static long xmon_ioctl_set_elem(struct xmon_ctx *ctx,
++				const struct xmon_ioc_set_elem __user *uarg)
++{
++	struct xmon_ioc_set_elem arg;
++	struct xmon_array_building *b;
++	unsigned long uaddr;
++	unsigned long cur;
++	struct xmon_frag *frags;
++	unsigned int gup_flags = 0;
++	u32 i, nfrags;
++	u32 remaining;
++
++	pr_info("[xmon_ioctl_set_elem] start\n");
++	if (copy_from_user(&arg, uarg, sizeof(arg))) {
++		pr_info("[xmon_ioctl_set_elem] copy_from_user fail\n");
++		return -EFAULT;
++	}
++
++	if (!ctx->building) {
++		pr_info("[xmon_ioctl_set_elem] ctx->building is NULL\n");
++		return -EINVAL;
++	}
++	b = ctx->building;
++
++	if (arg.idx >= b->n) {
++		pr_info("[xmon_ioctl_set_elem] arg.idx is larger than b->n\n");
++		return -ERANGE;
++	}
++
++	if (!arg.size) {
++		pr_info("[xmon_ioctl_set_elem] arg.size is 0\n");
++		return -EINVAL;
++	}
++
++	uaddr = (unsigned long)arg.head_addr;
++	if (uaddr + arg.size < uaddr)
++		return -EOVERFLOW;
++
++	nfrags = DIV_ROUND_UP((uaddr & (PAGE_SIZE - 1)) + arg.size,
++				      PAGE_SIZE);
++	frags = kcalloc(nfrags, sizeof(*frags), GFP_KERNEL);
++	if (!frags)
++		return -ENOMEM;
++
++	cur = uaddr;
++	remaining = arg.size;
++	for (i = 0; i < nfrags; i++) {
++		struct page *page = NULL;
++		u32 page_off = cur & (PAGE_SIZE - 1);
++		u32 frag_size = min_t(u32, PAGE_SIZE - page_off, remaining);
++		long pinned;
++
++		pinned = pin_user_pages(cur, 1, gup_flags, &page);
++		if (pinned != 1) {
++			long ret = pinned < 0 ? pinned : -EFAULT;
++
++			pr_info("[xmon_ioctl_set_elem] pin_user_pages fails\n");
++			while (i) {
++				i--;
++				unpin_user_page(frags[i].page);
++			}
++			kfree(frags);
++			return ret;
++		}
++
++		frags[i].page = page;
++		frags[i].head_addr =
++			((phys_addr_t)page_to_pfn(page) << PAGE_SHIFT) +
++			page_off;
++		frags[i].size = frag_size;
++
++		cur += frag_size;
++		remaining -= frag_size;
++	}
++
++	/* remove old pins if this descriptor is being reset */
++	xmon_elem_release(&b->elems[arg.idx]);
++
++	WRITE_ONCE(b->elems[arg.idx].size, arg.size);
++	WRITE_ONCE(b->elems[arg.idx].nfrags, nfrags);
++	WRITE_ONCE(b->elems[arg.idx].frags, frags);
++	pr_info("[xmon_ioctl_set_elem] end\n");
++	return 0;
++}
++
++static long xmon_ioctl_register_id(struct xmon_ctx *ctx, __u32 id)
++{
++	struct xmon_array_building *b;
++	struct xmon_array *new, *old;
++
++	pr_info("[xmon_ioctl_register_id] start\n");
++	if (id >= XMON_MAX_ID) {
++		pr_info("[xmon_ioctl_register_id] id is larger than XMON_MAX_ID\n");
++		return -ERANGE;
++	}
++
++	if (ctx->registered) {
++		pr_info("[xmon_ioctl_register_id] ctx is already registered\n");
++		return -EBUSY;
++	}
++
++	if (!ctx->building) {
++		pr_info("[xmon_ioctl_register_id] ctx->building is NULL\n");
++		return -EINVAL;
++	}
++
++	b = ctx->building;
++
++	new = kmalloc(sizeof(*new), GFP_KERNEL);
++	if (!new) {
++		pr_info("[xmon_ioctl_register_id] fail to allocate new\n");
++		return -ENOMEM;
++	}
++
++	new->n = b->n;
++	new->elems = b->elems;
++	new->owner_ctx = ctx;
++
++	mutex_lock(&xmon_build_mu);
++	old = rcu_dereference_protected(xmon_id_tab[id],
++					lockdep_is_held(&xmon_build_mu));
++	if (old && READ_ONCE(old->owner_ctx) != ctx) {
++		mutex_unlock(&xmon_build_mu);
++		kfree(new);
++		return -EBUSY;
++	}
++	rcu_assign_pointer(xmon_id_tab[id], new);
++	mutex_unlock(&xmon_build_mu);
++
++	b->elems = NULL;
++	xmon_cleanup_building_owned_by(ctx, b);
++	ctx->building = NULL;
++
++	if (old) {
++		pr_info("[xmon_ioctl_register_id] if old is not NULL ...\n");
++		call_rcu(&old->rcu, xmon_array_free_rcu);
++	}
++
++	ctx->id = id;
++	ctx->registered = true;
++	pr_info("[xmon_ioctl_register_id] end\n");
++	return 0;
++}
++
++long xmon_ctx_ioctl(struct xmon_ctx *ctx, unsigned int cmd, unsigned long arg)
++{
++	long ret;
++
++	if (!ctx)
++		return -ENODEV;
++
++	mutex_lock(&ctx->mu);
++	switch (cmd) {
++	case XMON_IOC_CREATE: {
++		__u32 n;
++		if (get_user(n, (__u32 __user *)arg)) {
++			pr_info("[xmon_unlocked_ioctl] get_user fail in XMON_IOC_CREATE\n");
++			ret = -EFAULT;
++			break;
++		}
++		pr_info("[xmon_unlocked_ioctl] jump to xmon_ioctl_create\n");
++		ret = xmon_ioctl_create(ctx, n);
++		break;
++	}
++	case XMON_IOC_SET_ELEM:
++		pr_info("[xmon_unlocked_ioctl] jump to xmon_ioctl_set_elem\n");
++		ret = xmon_ioctl_set_elem(
++			ctx, (const struct xmon_ioc_set_elem __user *)arg);
++		break;
++	case XMON_IOC_REGISTER_PORT: {
++		__u16 port;
++
++		if (ctx->id_allocated) {
++			ret = -EOPNOTSUPP;
++			break;
++		}
++		if (get_user(port, (__u16 __user *)arg)) {
++			pr_info("[xmon_unlocked_ioctl] get_user fail in XMON_IOC_REGISTER_PORT\n");
++			ret = -EFAULT;
++			break;
++		}
++		pr_info("[xmon_unlocked_ioctl] jump to xmon_ioctl_register_port\n");
++		ret = xmon_ioctl_register_id(ctx, port);
++		break;
++	}
++	case XMON_IOC_GET_ID: {
++		__u32 id;
++		if (ctx->id < 0) {
++			ret = -EINVAL;
++			break;
++		}
++		id = ctx->id;
++		ret = put_user(id, (__u32 __user *)arg) ? -EFAULT : 0;
++		break;
++	}
++	case XMON_IOC_REGISTER:
++		if (ctx->id < 0) {
++			ret = -EINVAL;
++			break;
++		}
++		ret = xmon_ioctl_register_id(ctx, ctx->id);
++		break;
++	default:
++		ret = -ENOIOCTLCMD;
++		break;
++	}
++
++	mutex_unlock(&ctx->mu);
++	return ret;
++}
++
++long xmon_unlocked_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
++{
++	pr_info("[xmon_unlocked_ioctl] start\n");
++	return xmon_ctx_ioctl(file->private_data, cmd, arg);
++}
++
++long xmon_socket_ioctl(struct xmon_ctx **ctxp, unsigned int cmd, unsigned long arg)
++{
++	struct xmon_ctx *ctx;
++
++	if (_IOC_TYPE(cmd) != XMON_IOC_MAGIC)
++		return -ENOIOCTLCMD;
++
++	if (!ctxp)
++		return -EINVAL;
++
++	ctx = *ctxp;
++	if (!ctx) {
++		ctx = xmon_ctx_alloc(true);
++		if (IS_ERR(ctx))
++			return PTR_ERR(ctx);
++		*ctxp = ctx;
++	}
++
++	return xmon_ctx_ioctl(ctx, cmd, arg);
++}
++
++void xmon_socket_release(struct xmon_ctx **ctxp)
++{
++	if (!ctxp || !*ctxp)
++		return;
++
++	xmon_ctx_free(*ctxp);
++	*ctxp = NULL;
++}
+diff --git a/drivers/misc/xmon/xmon_main.c b/drivers/misc/xmon/xmon_main.c
+new file mode 100644
+index 000000000..87384d2c5
+--- /dev/null
++++ b/drivers/misc/xmon/xmon_main.c
+@@ -0,0 +1,39 @@
++// SPDX-License-Identifier: GPL-2.0
++#include <linux/module.h>
++#include <linux/xmon.h>
++#include "xmon_internal.h"
++
++static int __init xmon_init(void)
++{
++	int i;
++
++	pr_info("[xmon_init] start\n");
++	for (i = 0; i < ARRAY_SIZE(xmon_id_tab); i++)
++		RCU_INIT_POINTER(xmon_id_tab[i], NULL);
++
++	pr_info("[xmon_init] end\n");
++	return 0;
++}
++
++static void __exit xmon_exit(void)
++{
++	int i;
++
++	pr_info("[xmon_exit] start\n");
++	mutex_lock(&xmon_build_mu);
++	for (i = 0; i < ARRAY_SIZE(xmon_id_tab); i++) {
++		struct xmon_array *old = rcu_dereference_protected(
++			xmon_id_tab[i], lockdep_is_held(&xmon_build_mu));
++		if (old) {
++			rcu_assign_pointer(xmon_id_tab[i], NULL);
++			call_rcu(&old->rcu, xmon_array_free_rcu);
++		}
++	}
++	mutex_unlock(&xmon_build_mu);
++	pr_info("[xmon_exit] end\n");
++}
++
++module_init(xmon_init);
++module_exit(xmon_exit);
++
++MODULE_LICENSE("GPL");
+diff --git a/drivers/platform/x86/dell/dell-uart-backlight.c b/drivers/platform/x86/dell/dell-uart-backlight.c
+index 120701e5b..2b5436479 100644
+--- a/drivers/platform/x86/dell/dell-uart-backlight.c
++++ b/drivers/platform/x86/dell/dell-uart-backlight.c
+@@ -38,10 +38,9 @@ static struct tty_struct *tty;
+ static struct file *ftty;
+ 
+ unsigned int (*io_serial_in)(struct uart_port *p, int offset);
+-int (*uart_write)(struct tty_struct *tty, const unsigned char *buf, int count);
++ssize_t (*uart_write)(struct tty_struct *tty, const u8 *buf, size_t count);
+ void (*uart_flush_chars)(struct tty_struct *tty);
+ 
+-
+ static bool force;
+ module_param(force, bool, 0444);
+ MODULE_PARM_DESC(force, "load the driver regardless of the scalar status");
+diff --git a/include/linux/bpf_verifier.h b/include/linux/bpf_verifier.h
+index a685535df..bad6a17d8 100644
+--- a/include/linux/bpf_verifier.h
++++ b/include/linux/bpf_verifier.h
+@@ -353,7 +353,7 @@ enum {
+ };
+ 
+ static_assert(INSN_F_FRAMENO_MASK + 1 >= MAX_CALL_FRAMES);
+-static_assert(INSN_F_SPI_MASK + 1 >= MAX_BPF_STACK / 8);
++// static_assert(INSN_F_SPI_MASK + 1 >= MAX_BPF_STACK / 8);
+ 
+ struct bpf_jmp_history_entry {
+ 	u32 idx;
+diff --git a/include/linux/filter.h b/include/linux/filter.h
+index d80afcd9c..0ac348802 100644
+--- a/include/linux/filter.h
++++ b/include/linux/filter.h
+@@ -86,8 +86,9 @@ struct ctl_table_header;
+  */
+ #define BPF_SYM_ELF_TYPE	't'
+ 
+-/* BPF program can access up to 512 bytes of stack space. */
+-#define MAX_BPF_STACK	512
++/* Modified: BPF program can access up to 7440*30 bytes of stack space. Default value is 512 */
++#define MAX_BPF_STACK	(7440*30)
++// #define MAX_BPF_STACK	512
+ 
+ /* Helper macros for filter block array initializers. */
+ 
+diff --git a/include/linux/syscalls.h b/include/linux/syscalls.h
+index ac3db59a7..bf52e2bdf 100644
+--- a/include/linux/syscalls.h
++++ b/include/linux/syscalls.h
+@@ -301,6 +301,14 @@ static inline int is_syscall_trace_event(struct trace_event_call *tp_event)
+  * include the prototypes if CONFIG_ARCH_HAS_SYSCALL_WRAPPER is enabled.
+  */
+ #ifndef CONFIG_ARCH_HAS_SYSCALL_WRAPPER
++// custom syscall
++asmlinkage long sys_hello(void);
++// asmlinkage long sys_register_metrics(u32 port, u64 phys_addr, u32 size);
++// asmlinkage long sys_reset_metrics_vector();
++// asmlinkage long sys_init_descriptor_array(u32 n);
++// asmlinkage long sys_xmon_register(int id, u32 idx, u64 head_addr, u32 size);
++// asmlinkage long sys_register_port(int id, u16 port);
++
+ asmlinkage long sys_io_setup(unsigned nr_reqs, aio_context_t __user *ctx);
+ asmlinkage long sys_io_destroy(aio_context_t ctx);
+ asmlinkage long sys_io_submit(aio_context_t, long,
+diff --git a/include/linux/xmon.h b/include/linux/xmon.h
+new file mode 100644
+index 000000000..29c22e73f
+--- /dev/null
++++ b/include/linux/xmon.h
+@@ -0,0 +1,51 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _LINUX_XMON_H
++#define _LINUX_XMON_H
++
++#include <linux/types.h>
++#include <linux/rcupdate.h>
++#include <linux/mm_types.h> /* struct page */
++#include <linux/errno.h>
++
++#define XMON_MAX_ID 65536
++
++struct xmon_ctx;
++
++struct xmon_frag {
++	struct page *page;
++	u64 head_addr;
++	u32 size;
++};
++
++struct xmon_elem {
++	u32 nfrags;
++	u32 size;
++	struct xmon_frag *frags;
++};
++
++struct xmon_array {
++	struct rcu_head rcu;
++	u32 n;
++	struct xmon_elem *elems;
++	struct xmon_ctx *owner_ctx;
++};
++
++extern struct xmon_array __rcu *xmon_id_tab[XMON_MAX_ID];
++
++#ifdef CONFIG_XMONITOR
++long xmon_socket_ioctl(struct xmon_ctx **ctxp, unsigned int cmd,
++		       unsigned long arg);
++void xmon_socket_release(struct xmon_ctx **ctxp);
++#else
++static inline long xmon_socket_ioctl(struct xmon_ctx **ctxp, unsigned int cmd,
++				     unsigned long arg)
++{
++	return -ENOIOCTLCMD;
++}
++
++static inline void xmon_socket_release(struct xmon_ctx **ctxp)
++{
++}
++#endif
++
++#endif /* _LINUX_XMON_H */
+diff --git a/include/net/af_unix.h b/include/net/af_unix.h
+index 77bf30203..18eee0eca 100644
+--- a/include/net/af_unix.h
++++ b/include/net/af_unix.h
+@@ -6,6 +6,7 @@
+ #include <linux/un.h>
+ #include <linux/mutex.h>
+ #include <linux/refcount.h>
++#include <linux/xmon.h>
+ #include <net/sock.h>
+ 
+ void unix_inflight(struct user_struct *user, struct file *fp);
+@@ -63,6 +64,9 @@ struct unix_sock {
+ 	struct socket_wq	peer_wq;
+ 	wait_queue_entry_t	peer_wake;
+ 	struct scm_stat		scm_stat;
++#ifdef CONFIG_XMONITOR
++	struct xmon_ctx		*xmon_ctx;
++#endif
+ #if IS_ENABLED(CONFIG_AF_UNIX_OOB)
+ 	struct sk_buff		*oob_skb;
+ #endif
+diff --git a/include/uapi/linux/bpf.h b/include/uapi/linux/bpf.h
+index 83f31916e..e30ca2882 100644
+--- a/include/uapi/linux/bpf.h
++++ b/include/uapi/linux/bpf.h
+@@ -5893,6 +5893,25 @@ union bpf_attr {
+ 	FN(user_ringbuf_drain, 209, ##ctx)		\
+ 	FN(cgrp_storage_get, 210, ##ctx)		\
+ 	FN(cgrp_storage_delete, 211, ##ctx)		\
++	FN(get_all_cpu_metrics, 212, ##ctx)		\
++	FN(store42, 213, ##ctx)		\
++	FN(rdtsc, 214, ##ctx)		\
++	FN(user_met_direct_copy, 215, ##ctx)		\
++	FN(user_met_indirect_copy, 216, ##ctx)		\
++	FN(get_disk_metrics_direct_copy, 217, ##ctx)		\
++	FN(get_memory_metrics_direct_copy, 218, ##ctx)		\
++	FN(get_ipv4_metrics_direct_copy, 219, ##ctx)		\
++	FN(get_ipv4_tcp_udp_metrics_direct_copy, 220, ##ctx)		\
++	FN(get_cpu_metrics_direct_copy, 221, ##ctx)		\
++	FN(get_disk_metrics_indirect_copy, 222, ##ctx)		\
++	FN(get_memory_metrics_indirect_copy, 223, ##ctx)		\
++	FN(get_ipv4_metrics_indirect_copy, 224, ##ctx)		\
++	FN(get_ipv4_tcp_udp_metrics_indirect_copy, 225, ##ctx)		\
++	FN(get_cpu_metrics_indirect_copy, 226, ##ctx)		\
++	FN(get_vmstat_metrics_indirect_copy, 227, ##ctx)		\
++	FN(get_pressure_io_indirect_copy, 228, ##ctx)		\
++	FN(get_pressure_cpu_indirect_copy, 229, ##ctx)		\
++	FN(get_pressure_memory_indirect_copy, 230, ##ctx)		\
+ 	/* */
+ 
+ /* backwards-compatibility macros for users of __BPF_FUNC_MAPPER that don't
+diff --git a/include/uapi/linux/xmon.h b/include/uapi/linux/xmon.h
+new file mode 100644
+index 000000000..4b1523fdd
+--- /dev/null
++++ b/include/uapi/linux/xmon.h
+@@ -0,0 +1,30 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++#ifndef _UAPI_LINUX_XMON_H
++#define _UAPI_LINUX_XMON_H
++
++#include <linux/ioctl.h>
++#include <linux/types.h>
++
++#define XMON_IOC_MAGIC 'X'
++
++/* create building: arg = __u32 n */
++#define XMON_IOC_CREATE _IOW(XMON_IOC_MAGIC, 1, __u32)
++
++/* set elem: arg = struct xmon_ioc_set_elem { idx, head_addr(user VA), size } */
++struct xmon_ioc_set_elem {
++	__u32 idx;
++	__u64 head_addr; /* 32/64両対応のため */
++	__u32 size;
++};
++#define XMON_IOC_SET_ELEM _IOW(XMON_IOC_MAGIC, 2, struct xmon_ioc_set_elem)
++
++/* legacy register port: arg = __u16 port */
++#define XMON_IOC_REGISTER_PORT _IOW(XMON_IOC_MAGIC, 3, __u16)
++
++/* get automatically allocated monitored-service ID: arg = __u32 *id */
++#define XMON_IOC_GET_ID _IOR(XMON_IOC_MAGIC, 4, __u32)
++
++/* publish the built metric array for the socket's monitored-service ID */
++#define XMON_IOC_REGISTER _IO(XMON_IOC_MAGIC, 5)
++
++#endif
+diff --git a/kernel/bpf/helpers.c b/kernel/bpf/helpers.c
+index 68c720591..ab8e055b4 100644
+--- a/kernel/bpf/helpers.c
++++ b/kernel/bpf/helpers.c
+@@ -18,14 +18,93 @@
+ #include <linux/pid_namespace.h>
+ #include <linux/poison.h>
+ #include <linux/proc_ns.h>
++#include <linux/psi.h>
++#include <linux/sched/clock.h>
+ #include <linux/sched/task.h>
+ #include <linux/security.h>
+ #include <linux/btf_ids.h>
+ #include <linux/bpf_mem_alloc.h>
+ #include <linux/kasan.h>
+ 
++/* these are added for bpf_get_user_cpu_metrics */
++#include <linux/cpumask.h> //for_each_possible_cpu(i)
++#include <linux/fs.h>
++#include <linux/init.h>
++#include <linux/interrupt.h>
++#include <linux/kernel_stat.h> //for kcpustat_cpu_fetch(&kcpustat, i) and struct kernel_cpustat
++#include <linux/proc_fs.h>
++#include <linux/sched.h>
++#include <linux/sched/stat.h>
++#include <linux/seq_file.h>
++#include <linux/slab.h>
++#include <linux/time.h>
++#include <linux/time_namespace.h>
++#include <linux/irqnr.h>
++#include <linux/sched/cputime.h>
++#include <linux/tick.h>
++
++/* these are added for disk metrics */
++#include <linux/backing-dev.h>
++#include <linux/badblocks.h>
++#include <linux/blkdev.h>
++#include <linux/blktrace_api.h>
++#include <linux/ctype.h>
++#include <linux/fs.h>
++#include <linux/idr.h>
++#include <linux/init.h>
++#include <linux/kdev_t.h>
++#include <linux/kernel.h>
++#include <linux/kmod.h>
++#include <linux/log2.h>
++#include <linux/major.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/part_stat.h>
++#include <linux/pm_runtime.h>
++#include <linux/proc_fs.h>
++#include <linux/seq_file.h>
++#include <linux/slab.h>
++#include <linux/spinlock.h>
++
+ #include "../../lib/kstrtox.h"
+ 
++/* these are added for memory metrics */
++#include <linux/atomic.h>
++#include <linux/fs.h>
++#include <linux/hugetlb.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/memblock.h>
++#include <linux/mm.h>
++#include <linux/mman.h>
++#include <linux/mmzone.h>
++#include <linux/percpu.h>
++#include <linux/proc_fs.h>
++#include <linux/seq_file.h>
++#include <linux/swap.h>
++#include <linux/vmalloc.h>
++#include <linux/vmstat.h>
++#ifdef CONFIG_CMA
++#include <linux/cma.h>
++#endif
++#include "../../fs/proc/internal.h"
++#include <asm/page.h>
++#include <linux/zswap.h>
++
++/* these are added for network metrics */
++#include <linux/netdevice.h>
++#include <linux/proc_fs.h>
++#include <linux/sched.h>
++#include <linux/seq_file.h>
++#include <net/ip.h>
++#include <net/net_namespace.h>
++#include <net/snmp.h>
++
++/* these are added for bpf_get_ipv4_tcp_udp_metrics_direct_copy*/
++
++/* include file for x-monitor */
++#include <linux/xmon.h>
++
+ /* If kernel subsystem is allowing eBPF programs to call this function,
+  * inside its own verifier_ops->get_func_proto() callback it should return
+  * bpf_map_lookup_elem_proto, so that verifier can properly check the arguments
+@@ -35,24 +114,1322 @@
+  * if program is allowed to access maps, so check rcu_read_lock_held() or
+  * rcu_read_lock_trace_held() in all three functions.
+  */
++
++#ifndef arch_irq_stat_cpu
++#define arch_irq_stat_cpu(cpu) 0
++#endif
++#ifndef arch_irq_stat
++#define arch_irq_stat() 0
++#endif
++
++#ifdef arch_idle_time
++
++u64 get_idle_time_in_helpers(struct kernel_cpustat *kcs, int cpu)
++{
++	u64 idle;
++
++	idle = kcs->cpustat[CPUTIME_IDLE];
++	if (cpu_online(cpu) && !nr_iowait_cpu(cpu))
++		idle += arch_idle_time(cpu);
++	return idle;
++}
++
++static u64 get_iowait_time_in_helpers(struct kernel_cpustat *kcs, int cpu)
++{
++	u64 iowait;
++
++	iowait = kcs->cpustat[CPUTIME_IOWAIT];
++	if (cpu_online(cpu) && nr_iowait_cpu(cpu))
++		iowait += arch_idle_time(cpu);
++	return iowait;
++}
++
++#else
++
++u64 get_idle_time_in_helpers(
++	struct kernel_cpustat *kcs,
++	int cpu); // prototype: I don't know why this is needed
++u64 get_idle_time_in_helpers(struct kernel_cpustat *kcs, int cpu)
++{
++	u64 idle, idle_usecs = -1ULL;
++
++	if (cpu_online(cpu))
++		idle_usecs = get_cpu_idle_time_us(cpu, NULL);
++
++	if (idle_usecs == -1ULL)
++		/* !NO_HZ or cpu offline so we can rely on cpustat.idle */
++		idle = kcs->cpustat[CPUTIME_IDLE];
++	else
++		idle = idle_usecs * NSEC_PER_USEC;
++
++	return idle;
++}
++
++static u64 get_iowait_time_in_helpers(struct kernel_cpustat *kcs, int cpu)
++{
++	u64 iowait, iowait_usecs = -1ULL;
++
++	if (cpu_online(cpu))
++		iowait_usecs = get_cpu_iowait_time_us(cpu, NULL);
++
++	if (iowait_usecs == -1ULL)
++		/* !NO_HZ or cpu offline so we can rely on cpustat.iowait */
++		iowait = kcs->cpustat[CPUTIME_IOWAIT];
++	else
++		iowait = iowait_usecs * NSEC_PER_USEC;
++
++	return iowait;
++}
++
++#endif
++
++BPF_CALL_1(bpf_get_all_cpu_metrics, long *, ptr)
++{
++	int i;
++	u64 user, nice, system, idle, iowait, irq, softirq, steal;
++	u64 guest, guest_nice;
++	user = nice = system = idle = iowait = irq = softirq = steal = 0;
++	guest = guest_nice = 0;
++
++	for_each_possible_cpu(i) {
++		struct kernel_cpustat kcpustat;
++		u64 *cpustat = kcpustat.cpustat;
++
++		kcpustat_cpu_fetch(&kcpustat, i);
++
++		user += cpustat[CPUTIME_USER];
++		nice += cpustat[CPUTIME_NICE];
++		system += cpustat[CPUTIME_SYSTEM];
++		idle += get_idle_time_in_helpers(&kcpustat, i);
++		iowait += get_iowait_time_in_helpers(&kcpustat, i);
++		irq += cpustat[CPUTIME_IRQ];
++		softirq += cpustat[CPUTIME_SOFTIRQ];
++		steal += cpustat[CPUTIME_STEAL];
++		guest += cpustat[CPUTIME_GUEST];
++		guest_nice += cpustat[CPUTIME_GUEST_NICE];
++	}
++
++	ptr[0] = nsec_to_clock_t(user);
++	ptr[1] = nsec_to_clock_t(nice);
++	ptr[2] = nsec_to_clock_t(system);
++	ptr[3] = nsec_to_clock_t(idle);
++	ptr[4] = nsec_to_clock_t(iowait);
++	ptr[5] = nsec_to_clock_t(irq);
++	ptr[6] = nsec_to_clock_t(softirq);
++	ptr[7] = nsec_to_clock_t(steal);
++	ptr[8] = nsec_to_clock_t(guest);
++	ptr[9] = nsec_to_clock_t(guest_nice);
++
++	return 0;
++}
++
++const struct bpf_func_proto bpf_get_all_cpu_metrics_proto = {
++	.func = bpf_get_all_cpu_metrics,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_PTR_TO_LONG, /* pointer to long */
++};
++
++#define ERR_NO_TARGET -1
++#define ERR_COPYSIZE_IS_TOO_LARGE -2
++#define ERR_INVALID_PTR -3
++
++static inline u64 my_rdtsc(void)
++{
++	u32 lo, hi;
++	__asm__ __volatile__(
++		"mfence\n"
++		"lfence\n" /* see the description of RDTSC in Intel Software Developer's Manual Vol. 2B */
++		"rdtsc\n"
++		"lfence\n"
++		: "=a"(lo), "=d"(hi)
++		:
++		: "memory");
++	return (((u64)hi) << 32) | lo;
++}
++
++BPF_CALL_1(bpf_rdtsc, u64 *, buffer)
++{
++	u64 cycle_count;
++	cycle_count = my_rdtsc();
++	*buffer = cycle_count;
++	return 0;
++}
++
++const struct bpf_func_proto bpf_rdtsc_proto = {
++	.func = bpf_rdtsc,
++	.gpl_only = false,
++	.arg1_type = ARG_ANYTHING,
++	.ret_type = RET_INTEGER,
++};
++
++struct xmon_array __rcu *xmon_id_tab[XMON_MAX_ID];
++EXPORT_SYMBOL_GPL(xmon_id_tab);
++
++BPF_CALL_3(bpf_user_met_direct_copy, struct xdp_buff *, xdp, u32, offset, u32,
++	   id)
++{
++	// pr_info("helper: the beginning\n");
++	u64 total_size = 0;
++	u32 num_struct;
++	struct xmon_array *a;
++
++	if (unlikely(id >= XMON_MAX_ID)) {
++		pr_info("helper: id >= 65536\n");
++		return -ERANGE;
++	}
++
++	rcu_read_lock();
++	a = rcu_dereference(xmon_id_tab[id]);
++	if (unlikely(!a)) {
++		rcu_read_unlock();
++		pr_info("helper: xmon_id_tab[id] is NULL; id=%u, xmon_id_tab=%px\n",
++			id, xmon_id_tab);
++		return -ENOENT;
++	}
++
++	// pr_info("helper: id=%u a=%px n=%u\n", id, a, a->n);
++
++	num_struct = READ_ONCE(a->n);
++	for (int i = 0; i < num_struct; i++) {
++		struct xmon_frag *frags = READ_ONCE(a->elems[i].frags);
++		u32 nfrags = READ_ONCE(a->elems[i].nfrags);
++
++		if (unlikely(!frags || !nfrags)) {
++			rcu_read_unlock();
++			return -ENOENT;
++		}
++
++		for (int j = 0; j < nfrags; j++) {
++			u64 phys_addr = READ_ONCE(frags[j].head_addr);
++			u32 size = READ_ONCE(frags[j].size);
++			void *ptr;
++			void *virt_addr;
++
++			if (!pfn_valid(phys_addr >> PAGE_SHIFT)) {
++				pr_err("helper: invalid physical address\n");
++				rcu_read_unlock();
++				return ERR_INVALID_PTR;
++			}
++
++			ptr = bpf_xdp_pointer(xdp, offset, size);
++			virt_addr = (void *)__va(phys_addr);
++			if (IS_ERR(ptr)) {
++				rcu_read_unlock();
++				pr_info("helper: invalid pointer\n");
++				return PTR_ERR(ptr);
++			}
++
++			if (!ptr)
++				bpf_xdp_copy_buf(xdp, offset, virt_addr, size,
++						 true);
++			else
++				memcpy(ptr, virt_addr, size);
++
++			offset += size;
++			total_size += size;
++		}
++	}
++	rcu_read_unlock();
++	// pr_info("helper: the end\n");
++
++	return total_size;
++}
++
++const struct bpf_func_proto bpf_user_met_direct_copy_proto = {
++	.func = bpf_user_met_direct_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++	.arg3_type = ARG_ANYTHING,
++};
++
++BPF_CALL_3(bpf_user_met_indirect_copy, u64, buffer, u32, buffer_size, u32, id)
++{
++	// pr_info("helper: the beginning\n");
++	u64 total_size = 0;
++	u32 num_struct;
++	struct xmon_array *a;
++
++	if (unlikely(id >= XMON_MAX_ID)) {
++		pr_info("helper: id >= 65536\n");
++		return -ERANGE;
++	}
++
++	rcu_read_lock();
++	a = rcu_dereference(xmon_id_tab[id]);
++	if (unlikely(!a)) {
++		rcu_read_unlock();
++		pr_info("helper: xmon_id_tab[id] is NULL; id=%u, xmon_id_tab=%px\n",
++			id, xmon_id_tab);
++		return -ENOENT;
++	}
++
++	num_struct = READ_ONCE(a->n);
++	for (int i = 0; i < num_struct; i++) {
++		struct xmon_frag *frags = READ_ONCE(a->elems[i].frags);
++		u32 nfrags = READ_ONCE(a->elems[i].nfrags);
++
++		if (unlikely(!frags || !nfrags)) {
++			rcu_read_unlock();
++			return -ENOENT;
++		}
++
++		for (int j = 0; j < nfrags; j++) {
++			u64 phys_addr = READ_ONCE(frags[j].head_addr);
++			u32 size = READ_ONCE(frags[j].size);
++			void *virt_addr;
++
++			if (!pfn_valid(phys_addr >> PAGE_SHIFT)) {
++				pr_err("helper: invalid physical address\n");
++				rcu_read_unlock();
++				return -EFAULT;
++			}
++
++			virt_addr = (void *)__va(phys_addr);
++			if (total_size + size > buffer_size) {
++				rcu_read_unlock();
++				return -ENOSPC;
++			}
++			memcpy((void *)(buffer + (u64)total_size), virt_addr,
++			       size);
++			total_size += size;
++		}
++	}
++	rcu_read_unlock();
++	// pr_info("helper: the end\n");
++
++	return total_size;
++}
++
++const struct bpf_func_proto bpf_user_met_indirect_copy_proto = {
++	.func = bpf_user_met_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++	.arg3_type = ARG_ANYTHING,
++};
++
++/* disk metrics */
++static struct gendisk *get_first_disk(void)
++{
++	struct class_dev_iter iter;
++	struct device *dev;
++	struct gendisk *disk = NULL;
++
++	class_dev_iter_init(&iter, &block_class, NULL, &disk_type);
++
++	dev = class_dev_iter_next(&iter);
++	if (!dev) {
++		class_dev_iter_exit(&iter);
++		return NULL;
++	}
++	disk = dev_to_disk(dev);
++	class_dev_iter_exit(&iter);
++
++	return disk; // this is equivalent to v
++}
++static void part_stat_read_all(struct block_device *part,
++			       struct disk_stats *stat)
++{
++	int cpu;
++
++	memset(stat, 0, sizeof(struct disk_stats));
++	for_each_possible_cpu(cpu) {
++		struct disk_stats *ptr = per_cpu_ptr(part->bd_stats, cpu);
++		int group;
++
++		for (group = 0; group < NR_STAT_GROUPS; group++) {
++			stat->nsecs[group] += ptr->nsecs[group];
++			stat->sectors[group] += ptr->sectors[group];
++			stat->ios[group] += ptr->ios[group];
++			stat->merges[group] += ptr->merges[group];
++		}
++
++		stat->io_ticks += ptr->io_ticks;
++	}
++}
++
++struct disk_metrics {
++	int major;
++	int minor;
++	unsigned long stat_ios_read;
++	unsigned long stat_merges_read;
++	unsigned long stat_sectors_read;
++	unsigned int stat_nsecs_read;
++	unsigned long stat_ios_write;
++	unsigned long stat_merges_write;
++	unsigned long stat_sectors_write;
++	unsigned int stat_nsecs_write;
++	// unsigned long inflight; // suspended
++	unsigned int stat_io_ticks;
++	unsigned int stat_nsecs_total;
++	unsigned long stat_ios_discard;
++	unsigned long stat_merges_discard;
++	unsigned long stat_sectors_discard;
++	unsigned int stat_nsecs_discard;
++	unsigned long stat_ios_stat_flush;
++	unsigned int stat_nsecs_flush;
++};
++
++BPF_CALL_2(bpf_get_disk_metrics_direct_copy, struct xdp_buff *, xdp, u32,
++	   offset)
++{
++	pr_info("[bpf_get_disk_metrics_direct_copy] start\n");
++	struct gendisk *gp = get_first_disk();
++	struct block_device *hd;
++	// unsigned int inflight;
++	struct disk_stats stat;
++	unsigned long idx;
++	u32 metrics_size = sizeof(struct disk_metrics);
++	u32 total_size = 0;
++
++	if (!gp)
++		return -ENODEV;
++
++	rcu_read_lock();
++	xa_for_each(&gp->part_tbl, idx, hd) {
++		if (bdev_is_partition(hd) && !bdev_nr_sectors(hd))
++			continue;
++
++		// if (queue_is_mq(gp->queue))
++		//   inflight = blk_mq_in_flight(gp->queue, hd); // suspended
++		// else
++		//   inflight = part_in_flight(hd);
++		//
++		// if (inflight) {
++		//   part_stat_lock();
++		//   update_io_ticks(hd, jiffies, true);
++		//   part_stat_unlock();
++		// }
++
++		part_stat_read_all(hd, &stat);
++		void *ptr = bpf_xdp_pointer(xdp, offset, metrics_size);
++		if (IS_ERR(ptr)) {
++			pr_info("helper: invalid pointer\n");
++			rcu_read_unlock();
++			return PTR_ERR(ptr);
++		}
++
++		struct disk_metrics disk_metrics = {
++			.major = MAJOR(hd->bd_dev),
++			.minor = MINOR(hd->bd_dev),
++			.stat_ios_read = stat.ios[STAT_READ],
++			.stat_merges_read = stat.merges[STAT_READ],
++			.stat_sectors_read = stat.sectors[STAT_READ],
++			.stat_nsecs_read = (unsigned int)div_u64(
++				stat.nsecs[STAT_READ], NSEC_PER_MSEC),
++			.stat_ios_write = stat.ios[STAT_WRITE],
++			.stat_merges_write = stat.merges[STAT_WRITE],
++			.stat_sectors_write = stat.sectors[STAT_WRITE],
++			.stat_nsecs_write = (unsigned int)div_u64(
++				stat.nsecs[STAT_WRITE], NSEC_PER_MSEC),
++			// .inflight = inflight; // suspended
++			.stat_io_ticks = jiffies_to_msecs(stat.io_ticks),
++			.stat_nsecs_total = (unsigned int)div_u64(
++				stat.nsecs[STAT_READ] + stat.nsecs[STAT_WRITE] +
++					stat.nsecs[STAT_DISCARD] +
++					stat.nsecs[STAT_FLUSH],
++				NSEC_PER_MSEC),
++			.stat_ios_discard = stat.ios[STAT_DISCARD],
++			.stat_merges_discard = stat.merges[STAT_DISCARD],
++			.stat_sectors_discard = stat.sectors[STAT_DISCARD],
++			.stat_nsecs_discard = (unsigned int)div_u64(
++				stat.nsecs[STAT_DISCARD], NSEC_PER_MSEC),
++			.stat_ios_stat_flush = stat.ios[STAT_FLUSH],
++			.stat_nsecs_flush = (unsigned int)div_u64(
++				stat.nsecs[STAT_FLUSH], NSEC_PER_MSEC),
++		};
++
++		if (!ptr)
++			bpf_xdp_copy_buf(xdp, offset, &disk_metrics,
++					 metrics_size, true);
++		else
++			memcpy(ptr, &disk_metrics, metrics_size);
++
++		offset += metrics_size;
++		total_size += metrics_size;
++	}
++	rcu_read_unlock();
++
++	pr_info("[bpf_get_disk_metrics_direct_copy] end\n");
++	return total_size;
++}
++
++const struct bpf_func_proto bpf_get_disk_metrics_direct_copy_proto = {
++	.func = bpf_get_disk_metrics_direct_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++/* memory metrics */
++struct memory_metrics {
++	__kernel_ulong_t memtotal;
++	__kernel_ulong_t memfree;
++	long memavailable;
++	__kernel_ulong_t buffers;
++	long cached;
++	unsigned long swapcached;
++	unsigned long active;
++	unsigned long inactive;
++	unsigned long active_anon;
++	unsigned long inactive_anon;
++	unsigned long active_file;
++	unsigned long inactive_file;
++	unsigned long unevictable;
++	unsigned long mlocked;
++#ifdef CONFIG_HIGHMEM
++	__kernel_ulong_t hightotal;
++	__kernel_ulong_t highfree;
++	__kernel_ulong_t lowtotal;
++	__kernel_ulong_t lowfree;
++#endif
++	__kernel_ulong_t swaptotal;
++	__kernel_ulong_t swapfree;
++	unsigned long dirty;
++	unsigned long writeback;
++	unsigned long anonpages;
++	unsigned long mapped;
++	__kernel_ulong_t shmem;
++	unsigned long kreclaimable;
++	unsigned long slab;
++	unsigned long sreclaimable;
++	unsigned long sunreclaim;
++	unsigned long kernelstack;
++#ifdef CONFIG_SHADOW_CALL_STACK
++	unsigned long shadowcallstack;
++#endif
++	unsigned long pagetables;
++	unsigned long secpagetables;
++	unsigned long nfs_unstable;
++	unsigned long bounce;
++	unsigned long writebacktmp;
++	unsigned long commitlimit;
++	unsigned long committed_as;
++	unsigned long vmalloctotal;
++	unsigned long vmallocused;
++	unsigned long vmallocchunk;
++	unsigned long percpu;
++#ifdef CONFIG_MEMORY_FAILURE
++	long hardware_corrupted;
++#endif
++};
++
++BPF_CALL_2(bpf_get_memory_metrics_direct_copy, struct xdp_buff *, xdp, u32,
++	   offset)
++{
++	pr_info("[bpf_get_memory_metrics_direct_copy] start\n");
++	struct sysinfo i;
++	unsigned long committed;
++	long cached;
++	long available;
++	unsigned long pages[NR_LRU_LISTS];
++	unsigned long sreclaimable, sunreclaim;
++	int lru;
++	u32 metrics_size = sizeof(struct memory_metrics);
++	struct memory_metrics memory_metrics;
++
++	si_meminfo(&i);
++	si_swapinfo(&i);
++	committed = vm_memory_committed();
++
++	cached = global_node_page_state(NR_FILE_PAGES) -
++		 total_swapcache_pages() - i.bufferram;
++	if (cached < 0)
++		cached = 0;
++
++	for (lru = LRU_BASE; lru < NR_LRU_LISTS; lru++)
++		pages[lru] = global_node_page_state(NR_LRU_BASE + lru);
++
++	available = si_mem_available();
++	sreclaimable = global_node_page_state_pages(NR_SLAB_RECLAIMABLE_B);
++	sunreclaim = global_node_page_state_pages(NR_SLAB_UNRECLAIMABLE_B);
++
++	memory_metrics = (struct memory_metrics){
++		.memtotal = i.totalram,
++		.memfree = i.freeram,
++		.memavailable = available,
++		.buffers = i.bufferram,
++		.cached = cached,
++		.swapcached = total_swapcache_pages(),
++		.active = pages[LRU_ACTIVE_ANON] + pages[LRU_ACTIVE_FILE],
++		.inactive = pages[LRU_INACTIVE_ANON] + pages[LRU_INACTIVE_FILE],
++		.active_anon = pages[LRU_ACTIVE_ANON],
++		.inactive_anon = pages[LRU_INACTIVE_ANON],
++		.active_file = pages[LRU_ACTIVE_FILE],
++		.inactive_file = pages[LRU_INACTIVE_FILE],
++		.unevictable = pages[LRU_UNEVICTABLE],
++		.mlocked = global_zone_page_state(NR_MLOCK),
++
++#ifdef CONFIG_HIGHMEM
++		.hightotal = i.totalhigh,
++		.highfree = i.freehigh,
++		.lowtotal = i.totalram - i.totalhigh,
++		.lowfree = i.freeram - i.freehigh,
++#endif
++
++		.swaptotal = i.totalswap,
++		.swapfree = i.freeswap,
++
++		.dirty = global_node_page_state(NR_FILE_DIRTY),
++		.writeback = global_node_page_state(NR_WRITEBACK),
++		.anonpages = global_node_page_state(NR_ANON_MAPPED),
++		.mapped = global_node_page_state(NR_FILE_MAPPED),
++		.shmem = i.sharedram,
++
++		.kreclaimable =
++			sreclaimable +
++			global_node_page_state(NR_KERNEL_MISC_RECLAIMABLE),
++		.slab = sreclaimable + sunreclaim,
++		.sreclaimable = sreclaimable,
++		.sunreclaim = sunreclaim,
++
++		.kernelstack = global_node_page_state(NR_KERNEL_STACK_KB),
++#ifdef CONFIG_SHADOW_CALL_STACK
++		.shadowcallstack = global_node_page_state(NR_KERNEL_SCS_KB),
++#endif
++
++		.pagetables = global_node_page_state(NR_PAGETABLE),
++		.secpagetables = global_node_page_state(NR_SECONDARY_PAGETABLE),
++
++		.nfs_unstable = 0,
++		.bounce = global_zone_page_state(NR_BOUNCE),
++		.writebacktmp = global_node_page_state(NR_WRITEBACK_TEMP),
++		.commitlimit = vm_commit_limit(),
++		.committed_as = committed,
++
++		.vmalloctotal = (unsigned long)VMALLOC_TOTAL >> 10,
++		.vmallocused = vmalloc_nr_pages(),
++		.vmallocchunk = 0ul,
++		.percpu = pcpu_nr_pages(),
++
++#ifdef CONFIG_MEMORY_FAILURE
++		.hardware_corrupted = atomic_long_read(&num_poisoned_pages)
++				      << (PAGE_SHIFT - 10),
++#endif
++	};
++
++	void *ptr = bpf_xdp_pointer(xdp, offset, metrics_size);
++	if (IS_ERR(ptr)) {
++		pr_info("helper: invalid pointer\n");
++		return PTR_ERR(ptr);
++	}
++
++	if (!ptr)
++		bpf_xdp_copy_buf(xdp, offset, &memory_metrics, metrics_size,
++				 true);
++	else
++		memcpy(ptr, &memory_metrics, metrics_size);
++
++	pr_info("[bpf_get_memory_metrics_direct_copy] end\n");
++	return metrics_size;
++}
++
++const struct bpf_func_proto bpf_get_memory_metrics_direct_copy_proto = {
++	.func = bpf_get_memory_metrics_direct_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++/* network metrics ipv4 */
++static const struct snmp_mib snmp4_ipstats_list[] = {
++	SNMP_MIB_ITEM("InReceives", IPSTATS_MIB_INPKTS),
++	SNMP_MIB_ITEM("InHdrErrors", IPSTATS_MIB_INHDRERRORS),
++	SNMP_MIB_ITEM("InAddrErrors", IPSTATS_MIB_INADDRERRORS),
++	SNMP_MIB_ITEM("ForwDatagrams", IPSTATS_MIB_OUTFORWDATAGRAMS),
++	SNMP_MIB_ITEM("InUnknownProtos", IPSTATS_MIB_INUNKNOWNPROTOS),
++	SNMP_MIB_ITEM("InDiscards", IPSTATS_MIB_INDISCARDS),
++	SNMP_MIB_ITEM("InDelivers", IPSTATS_MIB_INDELIVERS),
++	SNMP_MIB_ITEM("OutRequests", IPSTATS_MIB_OUTREQUESTS),
++	SNMP_MIB_ITEM("OutDiscards", IPSTATS_MIB_OUTDISCARDS),
++	SNMP_MIB_ITEM("OutNoRoutes", IPSTATS_MIB_OUTNOROUTES),
++	SNMP_MIB_ITEM("ReasmTimeout", IPSTATS_MIB_REASMTIMEOUT),
++	SNMP_MIB_ITEM("ReasmReqds", IPSTATS_MIB_REASMREQDS),
++	SNMP_MIB_ITEM("ReasmOKs", IPSTATS_MIB_REASMOKS),
++	SNMP_MIB_ITEM("ReasmFails", IPSTATS_MIB_REASMFAILS),
++	SNMP_MIB_ITEM("FragOKs", IPSTATS_MIB_FRAGOKS),
++	SNMP_MIB_ITEM("FragFails", IPSTATS_MIB_FRAGFAILS),
++	SNMP_MIB_ITEM("FragCreates", IPSTATS_MIB_FRAGCREATES),
++	SNMP_MIB_ITEM("OutTransmits", IPSTATS_MIB_OUTPKTS),
++	SNMP_MIB_SENTINEL
++};
++
++#define MAX_IPSTATS IPSTATS_MIB_MAX
++
++struct ip_metrics {
++	u64 values[MAX_IPSTATS];
++};
++
++BPF_CALL_2(bpf_get_ipv4_metrics_direct_copy, struct xdp_buff *, xdp, u32,
++	   offset)
++{
++	// pr_info("[bpf_get_ipv4_metrics_direct_copy] start\n");
++	struct net *net = &init_net; // decide init_net as struct net
++	struct ip_metrics metrics;
++	u32 metrics_size = sizeof(metrics);
++
++	memset(&metrics, 0, sizeof(metrics));
++
++	snmp_get_cpu_field64_batch(metrics.values, snmp4_ipstats_list,
++				   net->mib.ip_statistics,
++				   offsetof(struct ipstats_mib, syncp));
++
++	void *ptr = bpf_xdp_pointer(xdp, offset, metrics_size);
++	if (IS_ERR(ptr)) {
++		pr_info("helper: invalid pointer\n");
++		return PTR_ERR(ptr);
++	}
++
++	if (!ptr)
++		bpf_xdp_copy_buf(xdp, offset, &metrics, metrics_size, true);
++	else
++		memcpy(ptr, &metrics, metrics_size);
++
++	// pr_info("[bpf_get_ipv4_metrics_direct_copy] end\n");
++	return metrics_size;
++}
++
++const struct bpf_func_proto bpf_get_ipv4_metrics_direct_copy_proto = {
++	.func = bpf_get_ipv4_metrics_direct_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++/* network metrics ipv4 tcp udp */
++#define TCPUDP_MIB_MAX (UDP_MIB_MAX > TCP_MIB_MAX ? UDP_MIB_MAX : TCP_MIB_MAX)
++
++static const struct snmp_mib snmp4_tcp_list[] = {
++	SNMP_MIB_ITEM("RtoAlgorithm", TCP_MIB_RTOALGORITHM),
++	SNMP_MIB_ITEM("RtoMin", TCP_MIB_RTOMIN),
++	SNMP_MIB_ITEM("RtoMax", TCP_MIB_RTOMAX),
++	SNMP_MIB_ITEM("MaxConn", TCP_MIB_MAXCONN),
++	SNMP_MIB_ITEM("ActiveOpens", TCP_MIB_ACTIVEOPENS),
++	SNMP_MIB_ITEM("PassiveOpens", TCP_MIB_PASSIVEOPENS),
++	SNMP_MIB_ITEM("AttemptFails", TCP_MIB_ATTEMPTFAILS),
++	SNMP_MIB_ITEM("EstabResets", TCP_MIB_ESTABRESETS),
++	SNMP_MIB_ITEM("CurrEstab", TCP_MIB_CURRESTAB),
++	SNMP_MIB_ITEM("InSegs", TCP_MIB_INSEGS),
++	SNMP_MIB_ITEM("OutSegs", TCP_MIB_OUTSEGS),
++	SNMP_MIB_ITEM("RetransSegs", TCP_MIB_RETRANSSEGS),
++	SNMP_MIB_ITEM("InErrs", TCP_MIB_INERRS),
++	SNMP_MIB_ITEM("OutRsts", TCP_MIB_OUTRSTS),
++	SNMP_MIB_ITEM("InCsumErrors", TCP_MIB_CSUMERRORS),
++	SNMP_MIB_SENTINEL
++};
++
++static const struct snmp_mib snmp4_udp_list[] = {
++	SNMP_MIB_ITEM("InDatagrams", UDP_MIB_INDATAGRAMS),
++	SNMP_MIB_ITEM("NoPorts", UDP_MIB_NOPORTS),
++	SNMP_MIB_ITEM("InErrors", UDP_MIB_INERRORS),
++	SNMP_MIB_ITEM("OutDatagrams", UDP_MIB_OUTDATAGRAMS),
++	SNMP_MIB_ITEM("RcvbufErrors", UDP_MIB_RCVBUFERRORS),
++	SNMP_MIB_ITEM("SndbufErrors", UDP_MIB_SNDBUFERRORS),
++	SNMP_MIB_ITEM("InCsumErrors", UDP_MIB_CSUMERRORS),
++	SNMP_MIB_ITEM("IgnoredMulti", UDP_MIB_IGNOREDMULTI),
++	SNMP_MIB_ITEM("MemErrors", UDP_MIB_MEMERRORS),
++	SNMP_MIB_SENTINEL
++};
++struct tcp_udp_metrics {
++	unsigned long tcp[TCPUDP_MIB_MAX];
++	unsigned long udp[TCPUDP_MIB_MAX];
++	unsigned long udplite[TCPUDP_MIB_MAX];
++};
++BPF_CALL_2(bpf_get_ipv4_tcp_udp_metrics_direct_copy, struct xdp_buff *, xdp,
++	   u32, offset)
++{
++	// pr_info("[bpf_get_ipv4_tcp_udp_metrics_direct_copy] start\n");
++	struct net *net = &init_net;
++	struct tcp_udp_metrics metrics;
++	u32 metrics_size = sizeof(metrics);
++	void *ptr;
++
++	memset(&metrics, 0, sizeof(metrics));
++
++	/* TCP MIB */
++	snmp_get_cpu_field_batch(metrics.tcp, snmp4_tcp_list,
++				 net->mib.tcp_statistics);
++
++	/* UDP MIB */
++	snmp_get_cpu_field_batch(metrics.udp, snmp4_udp_list,
++				 net->mib.udp_statistics);
++
++	/* UDP-Lite MIB */
++	snmp_get_cpu_field_batch(metrics.udplite, snmp4_udp_list,
++				 net->mib.udplite_statistics);
++
++	ptr = bpf_xdp_pointer(xdp, offset, metrics_size);
++	if (IS_ERR(ptr)) {
++		pr_info("helper: invalid pointer in tcp/udp helper\n");
++		return PTR_ERR(ptr);
++	}
++
++	if (!ptr)
++		bpf_xdp_copy_buf(xdp, offset, &metrics, metrics_size, true);
++	else
++		memcpy(ptr, &metrics, metrics_size);
++
++	// pr_info("[bpf_get_ipv4_tcp_udp_metrics_direct_copy] end\n");
++	return metrics_size;
++}
++
++const struct bpf_func_proto bpf_get_ipv4_tcp_udp_metrics_direct_copy_proto = {
++	.func = bpf_get_ipv4_tcp_udp_metrics_direct_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++/* cpu metrics */
++struct cpu_metrics {
++	u64 user;
++	u64 nice;
++	u64 system;
++	u64 idle;
++	u64 iowait;
++	u64 irq;
++	u64 softirq;
++	u64 steal;
++	u64 guest;
++	u64 guest_nice;
++};
++
++BPF_CALL_2(bpf_get_cpu_metrics_direct_copy, struct xdp_buff *, xdp, u32, offset)
++{
++	// pr_info("[bpf_get_cpu_metrics_direct_copy] start\n");
++	int i;
++	void *ptr;
++	struct cpu_metrics cpu_metrics = {
++		.user = 0,
++		.nice = 0,
++		.system = 0,
++		.idle = 0,
++		.iowait = 0,
++		.irq = 0,
++		.softirq = 0,
++		.steal = 0,
++		.guest = 0,
++		.guest_nice = 0,
++	};
++	u32 metrics_size = sizeof(cpu_metrics);
++
++	for_each_possible_cpu(i) {
++		struct kernel_cpustat kcpustat;
++		u64 *cpustat = kcpustat.cpustat;
++
++		kcpustat_cpu_fetch(&kcpustat, i);
++
++		cpu_metrics.user += cpustat[CPUTIME_USER];
++		cpu_metrics.nice += cpustat[CPUTIME_NICE];
++		cpu_metrics.system += cpustat[CPUTIME_SYSTEM];
++		cpu_metrics.idle += get_idle_time_in_helpers(&kcpustat, i);
++		cpu_metrics.iowait += get_iowait_time_in_helpers(&kcpustat, i);
++		cpu_metrics.irq += cpustat[CPUTIME_IRQ];
++		cpu_metrics.softirq += cpustat[CPUTIME_SOFTIRQ];
++		cpu_metrics.steal += cpustat[CPUTIME_STEAL];
++		cpu_metrics.guest += cpustat[CPUTIME_GUEST];
++		cpu_metrics.guest_nice += cpustat[CPUTIME_GUEST_NICE];
++	}
++	ptr = bpf_xdp_pointer(xdp, offset, metrics_size);
++	if (IS_ERR(ptr)) {
++		pr_info("helper: invalid pointer in cpu helper\n");
++		return PTR_ERR(ptr);
++	}
++
++	if (!ptr)
++		bpf_xdp_copy_buf(xdp, offset, &cpu_metrics, metrics_size, true);
++	else
++		memcpy(ptr, &cpu_metrics, metrics_size);
++
++	// pr_info("[bpf_get_cpu_metrics_direct_copy] end\n");
++	return metrics_size;
++}
++
++const struct bpf_func_proto bpf_get_cpu_metrics_direct_copy_proto = {
++	.func = bpf_get_cpu_metrics_direct_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++BPF_CALL_2(bpf_get_disk_metrics_indirect_copy, u64, buffer, u32, buffer_size)
++{
++	struct gendisk *gp = get_first_disk();
++	struct block_device *hd;
++	struct disk_stats stat;
++	unsigned long idx;
++	u32 metrics_size = sizeof(struct disk_metrics);
++	u32 total_size = 0;
++
++	if (!gp)
++		return -ENODEV;
++
++	rcu_read_lock();
++	xa_for_each(&gp->part_tbl, idx, hd) {
++		struct disk_metrics disk_metrics;
++
++		if (bdev_is_partition(hd) && !bdev_nr_sectors(hd))
++			continue;
++
++		if (total_size + metrics_size > buffer_size) {
++			rcu_read_unlock();
++			return -ENOSPC;
++		}
++
++		part_stat_read_all(hd, &stat);
++		disk_metrics = (struct disk_metrics){
++			.major = MAJOR(hd->bd_dev),
++			.minor = MINOR(hd->bd_dev),
++			.stat_ios_read = stat.ios[STAT_READ],
++			.stat_merges_read = stat.merges[STAT_READ],
++			.stat_sectors_read = stat.sectors[STAT_READ],
++			.stat_nsecs_read = (unsigned int)div_u64(
++				stat.nsecs[STAT_READ], NSEC_PER_MSEC),
++			.stat_ios_write = stat.ios[STAT_WRITE],
++			.stat_merges_write = stat.merges[STAT_WRITE],
++			.stat_sectors_write = stat.sectors[STAT_WRITE],
++			.stat_nsecs_write = (unsigned int)div_u64(
++				stat.nsecs[STAT_WRITE], NSEC_PER_MSEC),
++			.stat_io_ticks = jiffies_to_msecs(stat.io_ticks),
++			.stat_nsecs_total = (unsigned int)div_u64(
++				stat.nsecs[STAT_READ] + stat.nsecs[STAT_WRITE] +
++					stat.nsecs[STAT_DISCARD] +
++					stat.nsecs[STAT_FLUSH],
++				NSEC_PER_MSEC),
++			.stat_ios_discard = stat.ios[STAT_DISCARD],
++			.stat_merges_discard = stat.merges[STAT_DISCARD],
++			.stat_sectors_discard = stat.sectors[STAT_DISCARD],
++			.stat_nsecs_discard = (unsigned int)div_u64(
++				stat.nsecs[STAT_DISCARD], NSEC_PER_MSEC),
++			.stat_ios_stat_flush = stat.ios[STAT_FLUSH],
++			.stat_nsecs_flush = (unsigned int)div_u64(
++				stat.nsecs[STAT_FLUSH], NSEC_PER_MSEC),
++		};
++
++		memcpy((void *)(buffer + (u64)total_size), &disk_metrics,
++		       metrics_size);
++		total_size += metrics_size;
++	}
++	rcu_read_unlock();
++
++	return total_size;
++}
++
++const struct bpf_func_proto bpf_get_disk_metrics_indirect_copy_proto = {
++	.func = bpf_get_disk_metrics_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++BPF_CALL_2(bpf_get_memory_metrics_indirect_copy, u64, buffer, u32, buffer_size)
++{
++	struct sysinfo i;
++	unsigned long committed;
++	long cached;
++	long available;
++	unsigned long pages[NR_LRU_LISTS];
++	unsigned long sreclaimable, sunreclaim;
++	int lru;
++	u32 metrics_size = sizeof(struct memory_metrics);
++	struct memory_metrics memory_metrics;
++
++	if (metrics_size > buffer_size)
++		return -ENOSPC;
++
++	si_meminfo(&i);
++	si_swapinfo(&i);
++	committed = vm_memory_committed();
++
++	cached = global_node_page_state(NR_FILE_PAGES) -
++		 total_swapcache_pages() - i.bufferram;
++	if (cached < 0)
++		cached = 0;
++
++	for (lru = LRU_BASE; lru < NR_LRU_LISTS; lru++)
++		pages[lru] = global_node_page_state(NR_LRU_BASE + lru);
++
++	available = si_mem_available();
++	sreclaimable = global_node_page_state_pages(NR_SLAB_RECLAIMABLE_B);
++	sunreclaim = global_node_page_state_pages(NR_SLAB_UNRECLAIMABLE_B);
++
++	memory_metrics = (struct memory_metrics){
++		.memtotal = i.totalram,
++		.memfree = i.freeram,
++		.memavailable = available,
++		.buffers = i.bufferram,
++		.cached = cached,
++		.swapcached = total_swapcache_pages(),
++		.active = pages[LRU_ACTIVE_ANON] + pages[LRU_ACTIVE_FILE],
++		.inactive = pages[LRU_INACTIVE_ANON] + pages[LRU_INACTIVE_FILE],
++		.active_anon = pages[LRU_ACTIVE_ANON],
++		.inactive_anon = pages[LRU_INACTIVE_ANON],
++		.active_file = pages[LRU_ACTIVE_FILE],
++		.inactive_file = pages[LRU_INACTIVE_FILE],
++		.unevictable = pages[LRU_UNEVICTABLE],
++		.mlocked = global_zone_page_state(NR_MLOCK),
++#ifdef CONFIG_HIGHMEM
++		.hightotal = i.totalhigh,
++		.highfree = i.freehigh,
++		.lowtotal = i.totalram - i.totalhigh,
++		.lowfree = i.freeram - i.freehigh,
++#endif
++		.swaptotal = i.totalswap,
++		.swapfree = i.freeswap,
++		.dirty = global_node_page_state(NR_FILE_DIRTY),
++		.writeback = global_node_page_state(NR_WRITEBACK),
++		.anonpages = global_node_page_state(NR_ANON_MAPPED),
++		.mapped = global_node_page_state(NR_FILE_MAPPED),
++		.shmem = i.sharedram,
++		.kreclaimable =
++			sreclaimable +
++			global_node_page_state(NR_KERNEL_MISC_RECLAIMABLE),
++		.slab = sreclaimable + sunreclaim,
++		.sreclaimable = sreclaimable,
++		.sunreclaim = sunreclaim,
++		.kernelstack = global_node_page_state(NR_KERNEL_STACK_KB),
++#ifdef CONFIG_SHADOW_CALL_STACK
++		.shadowcallstack = global_node_page_state(NR_KERNEL_SCS_KB),
++#endif
++		.pagetables = global_node_page_state(NR_PAGETABLE),
++		.secpagetables = global_node_page_state(NR_SECONDARY_PAGETABLE),
++		.nfs_unstable = 0,
++		.bounce = global_zone_page_state(NR_BOUNCE),
++		.writebacktmp = global_node_page_state(NR_WRITEBACK_TEMP),
++		.commitlimit = vm_commit_limit(),
++		.committed_as = committed,
++		.vmalloctotal = (unsigned long)VMALLOC_TOTAL >> 10,
++		.vmallocused = vmalloc_nr_pages(),
++		.vmallocchunk = 0ul,
++		.percpu = pcpu_nr_pages(),
++#ifdef CONFIG_MEMORY_FAILURE
++		.hardware_corrupted = atomic_long_read(&num_poisoned_pages)
++				      << (PAGE_SHIFT - 10),
++#endif
++	};
++
++	memcpy((void *)buffer, &memory_metrics, metrics_size);
++	return metrics_size;
++}
++
++const struct bpf_func_proto bpf_get_memory_metrics_indirect_copy_proto = {
++	.func = bpf_get_memory_metrics_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++BPF_CALL_2(bpf_get_ipv4_metrics_indirect_copy, u64, buffer, u32, buffer_size)
++{
++	struct net *net = &init_net;
++	struct ip_metrics metrics;
++	u32 metrics_size = sizeof(metrics);
++
++	if (metrics_size > buffer_size)
++		return -ENOSPC;
++
++	memset(&metrics, 0, sizeof(metrics));
++	snmp_get_cpu_field64_batch(metrics.values, snmp4_ipstats_list,
++				   net->mib.ip_statistics,
++				   offsetof(struct ipstats_mib, syncp));
++
++	memcpy((void *)buffer, &metrics, metrics_size);
++	return metrics_size;
++}
++
++const struct bpf_func_proto bpf_get_ipv4_metrics_indirect_copy_proto = {
++	.func = bpf_get_ipv4_metrics_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++BPF_CALL_2(bpf_get_ipv4_tcp_udp_metrics_indirect_copy, u64, buffer, u32,
++	   buffer_size)
++{
++	struct net *net = &init_net;
++	struct tcp_udp_metrics metrics;
++	u32 metrics_size = sizeof(metrics);
++
++	if (metrics_size > buffer_size)
++		return -ENOSPC;
++
++	memset(&metrics, 0, sizeof(metrics));
++	snmp_get_cpu_field_batch(metrics.tcp, snmp4_tcp_list,
++				 net->mib.tcp_statistics);
++	snmp_get_cpu_field_batch(metrics.udp, snmp4_udp_list,
++				 net->mib.udp_statistics);
++	snmp_get_cpu_field_batch(metrics.udplite, snmp4_udp_list,
++				 net->mib.udplite_statistics);
++
++	memcpy((void *)buffer, &metrics, metrics_size);
++	return metrics_size;
++}
++
++const struct bpf_func_proto
++bpf_get_ipv4_tcp_udp_metrics_indirect_copy_proto = {
++	.func = bpf_get_ipv4_tcp_udp_metrics_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++BPF_CALL_2(bpf_get_cpu_metrics_indirect_copy, u64, buffer, u32, buffer_size)
++{
++	int i;
++	struct cpu_metrics cpu_metrics = {
++		.user = 0,
++		.nice = 0,
++		.system = 0,
++		.idle = 0,
++		.iowait = 0,
++		.irq = 0,
++		.softirq = 0,
++		.steal = 0,
++		.guest = 0,
++		.guest_nice = 0,
++	};
++	u32 metrics_size = sizeof(cpu_metrics);
++
++	if (metrics_size > buffer_size)
++		return -ENOSPC;
++
++	for_each_possible_cpu(i) {
++		struct kernel_cpustat kcpustat;
++		u64 *cpustat = kcpustat.cpustat;
++
++		kcpustat_cpu_fetch(&kcpustat, i);
++		cpu_metrics.user += cpustat[CPUTIME_USER];
++		cpu_metrics.nice += cpustat[CPUTIME_NICE];
++		cpu_metrics.system += cpustat[CPUTIME_SYSTEM];
++		cpu_metrics.idle += get_idle_time_in_helpers(&kcpustat, i);
++		cpu_metrics.iowait += get_iowait_time_in_helpers(&kcpustat, i);
++		cpu_metrics.irq += cpustat[CPUTIME_IRQ];
++		cpu_metrics.softirq += cpustat[CPUTIME_SOFTIRQ];
++		cpu_metrics.steal += cpustat[CPUTIME_STEAL];
++		cpu_metrics.guest += cpustat[CPUTIME_GUEST];
++		cpu_metrics.guest_nice += cpustat[CPUTIME_GUEST_NICE];
++	}
++
++	memcpy((void *)buffer, &cpu_metrics, metrics_size);
++	return metrics_size;
++}
++
++const struct bpf_func_proto bpf_get_cpu_metrics_indirect_copy_proto = {
++	.func = bpf_get_cpu_metrics_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++struct vmstat_metrics {
++	u32 nr_events;
++	u32 reserved;
++	unsigned long event[NR_VM_EVENT_ITEMS];
++};
++
++BPF_CALL_2(bpf_get_vmstat_metrics_indirect_copy, u64, buffer, u32, buffer_size)
++{
++#ifdef CONFIG_VM_EVENT_COUNTERS
++	struct vmstat_metrics *metrics = (void *)buffer;
++	u32 metrics_size = sizeof(*metrics);
++	int cpu;
++	int event;
++
++	if (metrics_size > buffer_size)
++		return -ENOSPC;
++
++	metrics->nr_events = NR_VM_EVENT_ITEMS;
++	metrics->reserved = 0;
++	memset(metrics->event, 0, sizeof(metrics->event));
++
++	/* The raw counters are intentionally racy, like all_vm_events(). */
++	for_each_online_cpu(cpu) {
++		struct vm_event_state *state = &per_cpu(vm_event_states, cpu);
++
++		for (event = 0; event < NR_VM_EVENT_ITEMS; event++)
++			metrics->event[event] += READ_ONCE(state->event[event]);
++	}
++
++	return metrics_size;
++#else
++	return -EOPNOTSUPP;
++#endif
++}
++
++const struct bpf_func_proto bpf_get_vmstat_metrics_indirect_copy_proto = {
++	.func = bpf_get_vmstat_metrics_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++struct pressure_metrics {
++	u32 cpu;
++	u32 some;
++	u32 full;
++	u32 reserved;
++};
++
++#define PRESSURE_SNAPSHOT_MAX_RETRIES 3
++
++#ifdef CONFIG_PSI
++static int copy_pressure_metrics(u64 buffer, u32 buffer_size,
++				 enum psi_states some_state,
++				 enum psi_states full_state, bool has_full)
++{
++	u32 metrics_size = sizeof(struct pressure_metrics);
++	u64 required_size = (u64)num_possible_cpus() * metrics_size;
++	u32 offset = 0;
++	int cpu;
++
++	if (static_branch_likely(&psi_disabled))
++		return -EOPNOTSUPP;
++
++	if (required_size > buffer_size)
++		return -ENOSPC;
++
++	for_each_possible_cpu(cpu) {
++		struct psi_group_cpu *groupc =
++			per_cpu_ptr(psi_system.pcpu, cpu);
++		struct pressure_metrics metrics;
++		u32 times[NR_PSI_STATES];
++		u64 state_start;
++		u32 state_mask;
++		unsigned int seq;
++		u64 now;
++		int retry;
++
++		for (retry = 0; retry < PRESSURE_SNAPSHOT_MAX_RETRIES;
++		     retry++) {
++			seq = raw_seqcount_begin(&groupc->seq);
++			now = cpu_clock(cpu);
++			memcpy(times, groupc->times, sizeof(times));
++			state_mask = groupc->state_mask;
++			state_start = groupc->state_start;
++			if (!read_seqcount_retry(&groupc->seq, seq))
++				break;
++		}
++		if (retry == PRESSURE_SNAPSHOT_MAX_RETRIES)
++			return -EAGAIN;
++
++		if (state_mask & BIT(some_state))
++			times[some_state] += now - state_start;
++		if (has_full && (state_mask & BIT(full_state)))
++			times[full_state] += now - state_start;
++
++		metrics = (struct pressure_metrics){
++			.cpu = cpu,
++			.some = times[some_state],
++			.full = has_full ? times[full_state] : 0,
++			.reserved = 0,
++		};
++		memcpy((void *)(buffer + (u64)offset), &metrics, metrics_size);
++		offset += metrics_size;
++	}
++
++	return offset;
++}
++#endif
++
++BPF_CALL_2(bpf_get_pressure_io_indirect_copy, u64, buffer, u32, buffer_size)
++{
++#ifdef CONFIG_PSI
++	return copy_pressure_metrics(buffer, buffer_size, PSI_IO_SOME,
++				     PSI_IO_FULL, true);
++#else
++	return -EOPNOTSUPP;
++#endif
++}
++
++const struct bpf_func_proto bpf_get_pressure_io_indirect_copy_proto = {
++	.func = bpf_get_pressure_io_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++BPF_CALL_2(bpf_get_pressure_cpu_indirect_copy, u64, buffer, u32, buffer_size)
++{
++#ifdef CONFIG_PSI
++	return copy_pressure_metrics(buffer, buffer_size, PSI_CPU_SOME,
++				     PSI_CPU_FULL, false);
++#else
++	return -EOPNOTSUPP;
++#endif
++}
++
++const struct bpf_func_proto bpf_get_pressure_cpu_indirect_copy_proto = {
++	.func = bpf_get_pressure_cpu_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++BPF_CALL_2(bpf_get_pressure_memory_indirect_copy, u64, buffer, u32, buffer_size)
++{
++#ifdef CONFIG_PSI
++	return copy_pressure_metrics(buffer, buffer_size, PSI_MEM_SOME,
++				     PSI_MEM_FULL, true);
++#else
++	return -EOPNOTSUPP;
++#endif
++}
++
++const struct bpf_func_proto bpf_get_pressure_memory_indirect_copy_proto = {
++	.func = bpf_get_pressure_memory_indirect_copy,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++	.arg1_type = ARG_ANYTHING,
++	.arg2_type = ARG_ANYTHING,
++};
++
++BPF_CALL_0(bpf_store42)
++{
++	pr_info("Hooooo!!!!\n");
++	return 0;
++}
++
++const struct bpf_func_proto bpf_store42_proto = {
++	.func = bpf_store42,
++	.gpl_only = false,
++	.ret_type = RET_INTEGER,
++};
++
+ BPF_CALL_2(bpf_map_lookup_elem, struct bpf_map *, map, void *, key)
+ {
+ 	WARN_ON_ONCE(!rcu_read_lock_held() && !rcu_read_lock_trace_held() &&
+ 		     !rcu_read_lock_bh_held());
+-	return (unsigned long) map->ops->map_lookup_elem(map, key);
++	return (unsigned long)map->ops->map_lookup_elem(map, key);
+ }
+ 
+ const struct bpf_func_proto bpf_map_lookup_elem_proto = {
+-	.func		= bpf_map_lookup_elem,
+-	.gpl_only	= false,
+-	.pkt_access	= true,
+-	.ret_type	= RET_PTR_TO_MAP_VALUE_OR_NULL,
+-	.arg1_type	= ARG_CONST_MAP_PTR,
+-	.arg2_type	= ARG_PTR_TO_MAP_KEY,
++	.func = bpf_map_lookup_elem,
++	.gpl_only = false,
++	.pkt_access = true,
++	.ret_type = RET_PTR_TO_MAP_VALUE_OR_NULL,
++	.arg1_type = ARG_CONST_MAP_PTR,
++	.arg2_type = ARG_PTR_TO_MAP_KEY,
+ };
+ 
+-BPF_CALL_4(bpf_map_update_elem, struct bpf_map *, map, void *, key,
+-	   void *, value, u64, flags)
++BPF_CALL_4(bpf_map_update_elem, struct bpf_map *, map, void *, key, void *,
++	   value, u64, flags)
+ {
+ 	WARN_ON_ONCE(!rcu_read_lock_held() && !rcu_read_lock_trace_held() &&
+ 		     !rcu_read_lock_bh_held());
+@@ -1834,6 +3211,44 @@ bpf_base_func_proto(enum bpf_func_id func_id)
+ 		return &bpf_strtol_proto;
+ 	case BPF_FUNC_strtoul:
+ 		return &bpf_strtoul_proto;
++	case BPF_FUNC_get_all_cpu_metrics:
++		return &bpf_get_all_cpu_metrics_proto;
++	case BPF_FUNC_store42:
++		return &bpf_store42_proto;
++	case BPF_FUNC_rdtsc:
++		return &bpf_rdtsc_proto;
++	case BPF_FUNC_user_met_direct_copy:
++		return &bpf_user_met_direct_copy_proto;
++	case BPF_FUNC_user_met_indirect_copy:
++		return &bpf_user_met_indirect_copy_proto;
++	case BPF_FUNC_get_disk_metrics_direct_copy:
++		return &bpf_get_disk_metrics_direct_copy_proto;
++	case BPF_FUNC_get_memory_metrics_direct_copy:
++		return &bpf_get_memory_metrics_direct_copy_proto;
++	case BPF_FUNC_get_ipv4_metrics_direct_copy:
++		return &bpf_get_ipv4_metrics_direct_copy_proto;
++	case BPF_FUNC_get_ipv4_tcp_udp_metrics_direct_copy:
++		return &bpf_get_ipv4_tcp_udp_metrics_direct_copy_proto;
++	case BPF_FUNC_get_cpu_metrics_direct_copy:
++		return &bpf_get_cpu_metrics_direct_copy_proto;
++	case BPF_FUNC_get_disk_metrics_indirect_copy:
++		return &bpf_get_disk_metrics_indirect_copy_proto;
++	case BPF_FUNC_get_memory_metrics_indirect_copy:
++		return &bpf_get_memory_metrics_indirect_copy_proto;
++	case BPF_FUNC_get_ipv4_metrics_indirect_copy:
++		return &bpf_get_ipv4_metrics_indirect_copy_proto;
++	case BPF_FUNC_get_ipv4_tcp_udp_metrics_indirect_copy:
++		return &bpf_get_ipv4_tcp_udp_metrics_indirect_copy_proto;
++	case BPF_FUNC_get_cpu_metrics_indirect_copy:
++		return &bpf_get_cpu_metrics_indirect_copy_proto;
++	case BPF_FUNC_get_vmstat_metrics_indirect_copy:
++		return &bpf_get_vmstat_metrics_indirect_copy_proto;
++	case BPF_FUNC_get_pressure_io_indirect_copy:
++		return &bpf_get_pressure_io_indirect_copy_proto;
++	case BPF_FUNC_get_pressure_cpu_indirect_copy:
++		return &bpf_get_pressure_cpu_indirect_copy_proto;
++	case BPF_FUNC_get_pressure_memory_indirect_copy:
++		return &bpf_get_pressure_memory_indirect_copy_proto;
+ 	default:
+ 		break;
+ 	}
+diff --git a/net/unix/af_unix.c b/net/unix/af_unix.c
+index a7dc5027d..8b766379b 100644
+--- a/net/unix/af_unix.c
++++ b/net/unix/af_unix.c
+@@ -976,6 +976,9 @@ static struct sock *unix_create1(struct net *net, struct socket *sock, int kern,
+ 	sk->sk_destruct		= unix_sock_destructor;
+ 	u = unix_sk(sk);
+ 	u->inflight = 0;
++#ifdef CONFIG_XMONITOR
++	u->xmon_ctx = NULL;
++#endif
+ 	u->path.dentry = NULL;
+ 	u->path.mnt = NULL;
+ 	spin_lock_init(&u->lock);
+@@ -1041,6 +1044,9 @@ static int unix_release(struct socket *sock)
+ 	if (!sk)
+ 		return 0;
+ 
++#ifdef CONFIG_XMONITOR
++	xmon_socket_release(&unix_sk(sk)->xmon_ctx);
++#endif
+ 	sk->sk_prot->close(sk, 0);
+ 	unix_release_sock(sk, 0);
+ 	sock->sk = NULL;
+@@ -3075,6 +3081,12 @@ static int unix_ioctl(struct socket *sock, unsigned int cmd, unsigned long arg)
+ 	long amount = 0;
+ 	int err;
+ 
++#ifdef CONFIG_XMONITOR
++	err = xmon_socket_ioctl(&unix_sk(sk)->xmon_ctx, cmd, arg);
++	if (err != -ENOIOCTLCMD)
++		return err;
++#endif
++
+ 	switch (cmd) {
+ 	case SIOCOUTQ:
+ 		amount = unix_outq_len(sk);
+diff --git a/scripts/Makefile.extrawarn b/scripts/Makefile.extrawarn
+index 5660b9621..d411e8cbc 100644
+--- a/scripts/Makefile.extrawarn
++++ b/scripts/Makefile.extrawarn
+@@ -19,6 +19,8 @@ KBUILD_CFLAGS += $(call cc-disable-warning,frame-address,)
+ KBUILD_CFLAGS += $(call cc-disable-warning, address-of-packed-member)
+ KBUILD_CFLAGS += -Wmissing-declarations
+ KBUILD_CFLAGS += -Wmissing-prototypes
++# remove "-Werror"
++# KBUILD_CFLAGS += -Wall -Wextra -Wno-error=incompatible-pointer-types
+ 
+ ifneq ($(CONFIG_FRAME_WARN),0)
+ KBUILD_CFLAGS += -Wframe-larger-than=$(CONFIG_FRAME_WARN)

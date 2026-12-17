@@ -1,0 +1,660 @@
+diff --git a/.gitignore b/.gitignore
+index 20a5cc10b..839a14f8e 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,3 +1,7 @@
++# experiment runtime data
++netdata-runtime/
++netdata-interval-log/
++
+ # Secrets
+ gcs-credentials.json
+ 
+diff --git a/netdata-conf/netdata-god.conf b/netdata-conf/netdata-god.conf
+new file mode 100644
+index 000000000..acae3199c
+--- /dev/null
++++ b/netdata-conf/netdata-god.conf
+@@ -0,0 +1,62 @@
++
++[global]
++  run as user = maruyama
++  web files owner = maruyama
++
++[web]
++  bind to = 0.0.0.0:19999
++  web server threads = 1
++
++[cloud]
++  enabled = no
++  conversation log = no
++
++[logs]
++  aclk = none
++
++[health]
++  enabled = no
++
++[plugins]
++  go.d = yes
++  # disable everything
++  apps = no
++  cgroups = no
++  charts.d = no
++  debugfs = no
++  diskspace = no
++  ebpf = no
++  freebsd = no
++  idlejitter = no
++  macos = no
++  network-viewer = no
++  nfacct = no
++  perf = no
++  slabinfo = no
++  statsd = no
++  tc = no
++  timex = no
++  proc = no
++
++# [plugins]
++#     # disable everything
++#     apps = no
++#     cgroups = no
++#     charts.d = no
++#     debugfs = no
++#     diskspace = no
++#     ebpf = no
++#     freebsd = no
++#     idlejitter = no
++#     macos = no
++#     network-viewer = no
++#     nfacct = no
++#     perf = no
++#     slabinfo = no
++#     statsd = no
++#     tc = no
++#     timex = no
++#     proc = no
++#
++#     # keep only go.d.plugin
++#     go.d = yes
+diff --git a/netdata-conf/go.d/memcached.conf b/netdata-conf/go.d/memcached.conf
+new file mode 100644
+--- /dev/null
++++ b/netdata-conf/go.d/memcached.conf
+@@ -0,0 +1,6 @@
++jobs:
++  - name: local0
++    address: 10.10.10.1:11211
++    update_every: 1
++    timeout: 10
++
+diff --git a/netdata-conf/netdata-kernel.conf b/netdata-conf/netdata-kernel.conf
+new file mode 100644
+index 000000000..bb820b672
+--- /dev/null
++++ b/netdata-conf/netdata-kernel.conf
+@@ -0,0 +1,97 @@
++[global]
++  run as user = maruyama
++  web files owner = maruyama
++
++[web]
++  bind to = 0.0.0.0:19999
++  web server threads = 1
++
++[cloud]
++  enabled = no
++  conversation log = no
++
++[logs]
++  aclk = none
++
++[health]
++  enabled = no
++
++[plugins]
++    # disable everything
++    apps = no
++    cgroups = no
++    charts.d = no
++    debugfs = no
++    diskspace = no
++    ebpf = no
++    freebsd = no
++    go.d = no
++    idlejitter = no
++    macos = no
++    network-viewer = no
++    nfacct = no
++    perf = no
++    slabinfo = no
++    statsd = no
++    tc = no
++    timex = no
++
++    # keep only proc.plugin
++    proc = yes
++
++[plugin:proc]
++    enabled = yes
++
++    # enable only selected entries
++    /proc/stat = yes
++    /proc/diskstats = yes
++    /proc/meminfo = yes
++    /proc/net/snmp = yes
++
++    # IMPORTANT: /proc/net/dev is handled by a separate thread in proc_main()
++    /proc/net/dev = no
++
++    # disable everything else
++    /proc/uptime = no
++    /proc/loadavg = no
++    /proc/sys/fs/file-nr = no
++    /proc/sys/kernel/random/entropy_avail = no
++    /run/reboot_required = no
++
++    /proc/pressure = no
++
++    /proc/interrupts = no
++    /proc/softirqs = no
++
++    /proc/vmstat = no
++    /sys/kernel/mm/ksm = no
++    /sys/block/zram = no
++    /sys/devices/system/edac/mc = no
++    /sys/devices/pci/aer = no
++    /sys/devices/system/node = no
++    /proc/pagetypeinfo = no
++
++    /proc/net/wireless = no
++    /proc/net/sockstat = no
++    /proc/net/sockstat6 = no
++    /proc/net/netstat = no
++    /proc/net/sctp/snmp = no
++    /proc/net/softnet_stat = no
++    /proc/net/ip_vs/stats = no
++    /sys/class/infiniband = no
++
++    /proc/net/stat/conntrack = no
++    /proc/net/stat/synproxy = no
++
++    /proc/mdstat = no
++
++    /proc/net/rpc/nfsd = no
++    /proc/net/rpc/nfs = no
++
++    /proc/spl/kstat/zfs/arcstats = no
++    /sys/fs/btrfs = no
++
++    ipc = no
++
++    /sys/class/power_supply = no
++    /sys/class/drm = no
+diff --git a/src/collectors/proc.plugin/plugin_proc.c b/src/collectors/proc.plugin/plugin_proc.c
+index 9cfca835a..28c6e25f7 100644
+--- a/src/collectors/proc.plugin/plugin_proc.c
++++ b/src/collectors/proc.plugin/plugin_proc.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
+ #include "plugin_proc.h"
++#include <time.h>
+ 
+ static struct proc_module {
+     const char *name;
+@@ -205,6 +206,19 @@ static bool log_proc_module(BUFFER *wb, void *data) {
+     return true;
+ }
+ 
++static inline void sleep_usecs(usec_t usec) {
++    struct timespec ts;
++
++    ts.tv_sec  = (time_t)(usec / 1000000ULL);
++    ts.tv_nsec = (long)((usec % 1000000ULL) * 1000ULL); // usec -> nsec
++
++    // nanosleep can be interrupted by a signal; continue sleeping the remaining time
++    while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {
++        ; // retry with remaining ts
++    }
++}
++
++
+ void proc_main(void *ptr)
+ {
+     CLEANUP_FUNCTION_REGISTER(proc_main_cleanup) cleanup_ptr = ptr;
+@@ -231,8 +245,20 @@ void proc_main(void *ptr)
+         worker_register_job_name(i, proc_modules[i].dim);
+     }
+ 
++    /* feat: enable sub-second monitoring by procfs */
++    usec_t heartbeat_step = localhost->rrd_update_every * USEC_PER_SEC;
++    long ms;
++    const char *env = getenv("MONITORING_INTERVAL");
++    if (env && *env) {
++        ms = atol(env);
++        if (ms > 0) {
++            heartbeat_step = (usec_t)ms * USEC_PER_MS;
++            collector_info("proc.plugin heartbeat overridden by MONITORING_INTERVAL=%ld ms", ms);
++        }
++    }
++
+     heartbeat_t hb;
+-    heartbeat_init(&hb, localhost->rrd_update_every * USEC_PER_SEC);
++    heartbeat_init(&hb, heartbeat_step);
+ 
+     inside_lxc_container = is_lxcfs_proc_mounted();
+     is_mem_swap_enabled = is_swap_enabled();
+@@ -247,9 +273,13 @@ void proc_main(void *ptr)
+     };
+     ND_LOG_STACK_PUSH(lgs);
+ 
++    /* tmp to gain hb_dt */
++    usec_t hb_dt = heartbeat_step;
++
+     while(service_running(SERVICE_COLLECTORS)) {
+         worker_is_idle();
+-        usec_t hb_dt = heartbeat_next(&hb);
++        // usec_t hb_dt = heartbeat_next(&hb);
++        sleep_usecs(heartbeat_step);
+ 
+         if(unlikely(!service_running(SERVICE_COLLECTORS)))
+             break;
+diff --git a/src/collectors/proc.plugin/proc_stat.c b/src/collectors/proc.plugin/proc_stat.c
+index eed4b76f6..1362de02a 100644
+--- a/src/collectors/proc.plugin/proc_stat.c
++++ b/src/collectors/proc.plugin/proc_stat.c
+@@ -488,6 +488,24 @@ void proc_stat_plugin_cleanup(void) {
+ int do_proc_stat(int update_every, usec_t dt) {
+     (void)dt;
+ 
++    /* log for sub-second monitoring */
++    static usec_t last = 0;
++    usec_t now = now_realtime_usec();
++
++    if(likely(last)) {
++        collector_info("[do_proc_stat] now=%llu delta=%llu ms hb_dt=%llu ms",
++                      (unsigned long long)now,
++                      (unsigned long long)(now - last)/1000,
++                      (unsigned long long)dt/1000);
++    }
++    else {
++        collector_info("[do_proc_stat] now=%llu first_call hb_dt=%llu ms",
++                      (unsigned long long)now,
++                      (unsigned long long)dt/1000);
++    }
++
++    last = now;
++
+     static struct cpu_chart *all_cpu_charts = NULL;
+     static size_t all_cpu_charts_size = 0;
+     static procfile *ff = NULL;
+@@ -584,6 +602,30 @@ int do_proc_stat(int update_every, usec_t dt) {
+         if(unlikely(!ff)) return 1;
+     }
+ 
++    /* log for read systemcall of /proc/stat */
++    static usec_t last_read = 0;
++    usec_t now_read = now_realtime_usec();
++
++    if(likely(last_read)) {
++        double delta_ms = (double)(now_read - last_read) / 1000.0;
++        double hb_ms    = (double)dt / 1000.0;
++
++        collector_info("[Before procfile_readall] now=%llu delta=%.3f ms hb_dt=%.3f ms",
++                      (unsigned long long)now_read,
++                      delta_ms,
++                      hb_ms);
++    }
++    else {
++        double hb_ms = (double)dt / 1000.0;
++
++        collector_info("[Before procfile_readall] now=%llu first_call hb_dt=%.3f ms",
++                      (unsigned long long)now_read,
++                      hb_ms);
++    }
++
++    last_read = now_read;
++    /* log for read systemcall of /proc/stat */
++
+     ff = procfile_readall(ff);
+     if(unlikely(!ff)) return 0; // we return 0, so that we will retry to open it next time
+ 
+@@ -814,6 +856,31 @@ int do_proc_stat(int update_every, usec_t dt) {
+ 
+     // --------------------------------------------------------------------
+ 
++    /* log for rrd_done of /proc/stat */
++    static usec_t last_rrd_done = 0;
++    usec_t now_rrd_done = now_realtime_usec();
++
++    if(likely(last_rrd_done)) {
++        double delta_ms = (double)(now_rrd_done - last_rrd_done) / 1000.0;
++        double hb_ms    = (double)dt / 1000.0;
++
++        collector_info("[Before rrdset_done] now_rrd_done=%llu delta=%.3f ms hb_dt=%.3f ms",
++                      (unsigned long long)now_rrd_done,
++                      delta_ms,
++                      hb_ms);
++    }
++    else {
++        double hb_ms = (double)dt / 1000.0;
++
++        collector_info("[Before rrdset_done] now_rrd_done=%llu first_call hb_dt=%.3f ms",
++                      (unsigned long long)now_rrd_done,
++                      hb_ms);
++    }
++
++    last_rrd_done = now_rrd_done;
++    /* log for rrd_done of /proc/stat */
++
++
+     if(likely(do_processes)) {
+         common_system_processes(running, blocked, update_every);
+     }
+diff --git a/src/database/rrdset-collection.c b/src/database/rrdset-collection.c
+index fad9e5187..c5f52bce1 100644
+--- a/src/database/rrdset-collection.c
++++ b/src/database/rrdset-collection.c
+@@ -324,13 +324,67 @@ static inline size_t rrdset_done_interpolate(
+     usec_t first_ut = last_stored_ut, last_ut = 0;
+     (void)first_ut;
+ 
++
++    /* log for rrdset_done_interpolate */
++    static usec_t last_rrd_done_interpolate = 0;
++    usec_t now_rrd_done_interpolate = now_realtime_usec();
++
++    if(likely(last_rrd_done_interpolate)) {
++        double delta_ms = (double)(now_rrd_done_interpolate - last_rrd_done_interpolate) / 1000.0;
++
++        collector_info("[Head of rrdset_done_interpolate] now_rrd_done=%llu delta=%.3f ms",
++                      (unsigned long long)now_rrd_done_interpolate,
++                      delta_ms);
++    }
++    else {
++        collector_info("[Head of rrdset_done_interpolate] now_rrd_done=%llu first_call",
++                      (unsigned long long)now_rrd_done_interpolate);
++    }
++
++    last_rrd_done_interpolate = now_rrd_done_interpolate;
++    /* log for rrdset_done_interpolate */
++
++
+     ssize_t iterations = (ssize_t)((now_collect_ut - last_stored_ut) / (update_every_ut));
+     if((now_collect_ut % (update_every_ut)) == 0) iterations++;
+ 
+     size_t counter = st->counter;
+     long current_entry = st->db.current_entry;
+ 
++    collector_info(
++      "[rrdset_done_interpolate] "
++      "next_store_ut=%llu "
++      "now_collect_ut=%llu "
++      "last_collect_ut=%llu "
++      "update_every_ut=%llu",
++      (unsigned long long)next_store_ut,
++      (unsigned long long)now_collect_ut,
++      (unsigned long long)last_collect_ut,
++      (unsigned long long)update_every_ut
++    );
++
++ 
++    if(unlikely(next_store_ut > now_collect_ut)) {
++        next_store_ut = now_collect_ut;
++        iterations = 1;
++
++        // avoid division by zero / underflow
++        if(last_collect_ut >= now_collect_ut) {
++            if(now_collect_ut > 1)
++                last_collect_ut = now_collect_ut - 1;
++            else
++                last_collect_ut = 0;
++        }
++    }
++  
+     for( ; next_store_ut <= now_collect_ut ; last_collect_ut = next_store_ut, next_store_ut += update_every_ut, iterations-- ) {
++        collector_info("[rrd_done_interplate]: in for loop");
++        collector_info(
++            "[in for loop] FOR entered next_store_ut=%llu now_collect_ut=%llu current_entry=%ld",
++            (unsigned long long)next_store_ut,
++            (unsigned long long)now_collect_ut,
++            current_entry
++        );
+ 
+         internal_error(iterations < 0,
+                        "RRDSET: '%s': iterations calculation wrapped! "
+@@ -412,13 +466,13 @@ static inline size_t rrdset_done_interpolate(
+                         // we have missed an update
+                         // interpolate in the middle values
+ 
+-                        new_value = (NETDATA_DOUBLE)
+-                            (   (     (rd->collector.calculated_value - rd->collector.last_calculated_value)
+-                              * (NETDATA_DOUBLE)(next_store_ut - last_collect_ut)
+-                              / (NETDATA_DOUBLE)(now_collect_ut - last_collect_ut)
+-                                  )
+-                             +  rd->collector.last_calculated_value
+-                            );
++                        // new_value = (NETDATA_DOUBLE)
++                        //     (   (     (rd->collector.calculated_value - rd->collector.last_calculated_value)
++                        //       * (NETDATA_DOUBLE)(next_store_ut - last_collect_ut)
++                        //       / (NETDATA_DOUBLE)(now_collect_ut - last_collect_ut)
++                        //           )
++                        //      +  rd->collector.last_calculated_value
++                        //     );
+ 
+                         rrdset_debug(st, "%s: CALC2 DEF " NETDATA_DOUBLE_FORMAT " = ((("
+                                          "(" NETDATA_DOUBLE_FORMAT " - " NETDATA_DOUBLE_FORMAT ")"
+@@ -457,6 +511,13 @@ static inline size_t rrdset_done_interpolate(
+                     stream_send_rrddim_metrics_v2(rsb, rd, next_store_ut, new_value, dim_storage_flags);
+ 
+                 rrddim_store_metric(rd, next_store_ut, new_value, dim_storage_flags);
++                collector_info("[rrd_done_interplate](if): before rd->collector.last_stored_value = new_value");
++                collector_info(
++                    "[rrd_done] STORE dim=%s value=%f ts=%llu",
++                    rrddim_name(rd),
++                    new_value,
++                    (unsigned long long)next_store_ut
++                );
+                 rd->collector.last_stored_value = new_value;
+             }
+             else {
+@@ -468,6 +529,7 @@ static inline size_t rrdset_done_interpolate(
+                     stream_send_rrddim_metrics_v2(rsb, rd, next_store_ut, NAN, SN_FLAG_NONE);
+ 
+                 rrddim_store_metric(rd, next_store_ut, NAN, SN_FLAG_NONE);
++                collector_info("[rrd_done_interplate](else): before rd->collector.last_stored_value = new_value");
+                 rd->collector.last_stored_value = NAN;
+             }
+ 
+@@ -479,8 +541,10 @@ static inline size_t rrdset_done_interpolate(
+         st->counter = ++counter;
+         st->db.current_entry = current_entry = ((current_entry + 1) >= st->db.entries) ? 0 : current_entry + 1;
+ 
+-        st->last_updated.tv_sec = (time_t) (last_ut / USEC_PER_SEC);
+-        st->last_updated.tv_usec = 0;
++        // st->last_updated.tv_sec = (time_t) (last_ut / USEC_PER_SEC);
++        // st->last_updated.tv_usec = 0;
++        st->last_updated.tv_sec  = (time_t)(last_ut / USEC_PER_SEC);
++        st->last_updated.tv_usec = (suseconds_t)(last_ut % USEC_PER_SEC);
+ 
+         last_stored_ut = next_store_ut;
+     }
+diff --git a/src/go/plugin/go.d/agent/jobmgr/manager.go b/src/go/plugin/go.d/agent/jobmgr/manager.go
+index a25da684c..c8f65f7f4 100644
+--- a/src/go/plugin/go.d/agent/jobmgr/manager.go
++++ b/src/go/plugin/go.d/agent/jobmgr/manager.go
+@@ -10,6 +10,7 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"slices"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -317,7 +318,15 @@ func (m *Manager) removeConfig(cfg confgroup.Config) {
+ }
+ 
+ func (m *Manager) runNotifyRunningJobs() {
+-	tk := ticker.New(time.Second)
++	d := time.Second // default: 1s
++
++	if s, ok := os.LookupEnv("MONITORING_INTERVAL"); ok {
++		if ms, err := strconv.Atoi(s); err == nil && ms > 0 {
++			d = time.Duration(ms) * time.Millisecond
++		}
++	}
++
++	tk := ticker.New(d)
+ 	defer tk.Stop()
+ 
+ 	for {
+diff --git a/src/go/plugin/go.d/agent/module/job.go b/src/go/plugin/go.d/agent/module/job.go
+index 48da1b309..d15d6ee8b 100644
+--- a/src/go/plugin/go.d/agent/module/job.go
++++ b/src/go/plugin/go.d/agent/module/job.go
+@@ -400,7 +400,8 @@ func (j *Job) Stop() {
+ }
+ 
+ func (j *Job) shouldCollect(clock int) bool {
+-	return clock%(j.updateEvery+j.penalty()) == 0
++	// return clock%(j.updateEvery+j.penalty()) == 0
++	return true
+ }
+ 
+ func (j *Job) disableAutoDetection() {
+diff --git a/src/go/plugin/go.d/collector/memcached/client.go b/src/go/plugin/go.d/collector/memcached/client.go
+index e561ed06a..54a1493dc 100644
+--- a/src/go/plugin/go.d/collector/memcached/client.go
++++ b/src/go/plugin/go.d/collector/memcached/client.go
+@@ -4,9 +4,12 @@ package memcached
+ 
+ import (
+ 	"bytes"
++	"os"
+ 	"strings"
+ 
++	"fmt"
+ 	"github.com/netdata/netdata/go/plugins/plugin/go.d/pkg/socket"
++	"time"
+ )
+ 
+ type memcachedConn interface {
+@@ -24,6 +27,7 @@ func newMemcachedConn(conf Config) memcachedConn {
+ 
+ type memcachedClient struct {
+ 	conn socket.Client
++	last time.Time
+ }
+ 
+ func (c *memcachedClient) connect() error {
+@@ -35,6 +39,20 @@ func (c *memcachedClient) disconnect() {
+ }
+ 
+ func (c *memcachedClient) queryStats() ([]byte, error) {
++	now := time.Now()
++
++	if !c.last.IsZero() {
++		fmt.Fprintf(os.Stderr, "[memcached][queryStats] now=%s delta=%s\n",
++			now.Format(time.RFC3339Nano),
++			now.Sub(c.last),
++		)
++	} else {
++		fmt.Fprintf(os.Stderr, "[memcached][queryStats] now=%s first_call\n",
++			now.Format(time.RFC3339Nano),
++		)
++	}
++	c.last = now
++
+ 	var b bytes.Buffer
+ 	if err := c.conn.Command("stats\r\n", func(bytes []byte) (bool, error) {
+ 		s := strings.TrimSpace(string(bytes))
+diff --git a/src/plugins.d/plugins_d.c b/src/plugins.d/plugins_d.c
+index e17d31f41..8c08aaaf4 100644
+--- a/src/plugins.d/plugins_d.c
++++ b/src/plugins.d/plugins_d.c
+@@ -2,6 +2,8 @@
+ 
+ #include "plugins_d.h"
+ #include "pluginsd_parser.h"
++#include <time.h>
++#include <stdlib.h>
+ 
+ char *plugin_directories[PLUGINSD_MAX_DIRECTORIES] = { [0] = PLUGINS_DIR, };
+ struct plugind *pluginsd_root = NULL;
+@@ -16,6 +18,26 @@ static inline void pluginsd_sleep(const int seconds) {
+     }
+ }
+ 
++/* orininal sleep for plugins_d to enable sub-second metrics read frome pipeline */
++static inline void my_pluginsd_sleep() {
++    long ms;
++    const char *env = getenv("MONITORING_INTERVAL");
++    if (env && *env) {
++        ms = atol(env);
++    } else {
++        ms = 1000; // default 1s
++    }
++ 
++    struct timespec ts;
++    ts.tv_sec  = ms / 1000;
++    ts.tv_nsec = (ms % 1000) * 1000000L;  // ms -> ns
++ 
++    // nanosleep can be interrupted by a signal; continue sleeping the remaining time
++    while (nanosleep(&ts, &ts) == -1 && errno == EINTR) {
++        ;
++    }
++}
++
+ inline size_t pluginsd_initialize_plugin_directories()
+ {
+     char plugins_dirs[(FILENAME_MAX * 2) + 1];
+@@ -60,7 +82,9 @@ static inline bool plugin_is_running(struct plugind *cd) {
+ #define SERIAL_FAILURES_THRESHOLD 10
+ static void pluginsd_worker_thread_handle_success(struct plugind *cd) {
+     if (likely(cd->successful_collections)) {
++        /* original sleep to read pipeline in sub-second */
+         pluginsd_sleep(cd->update_every);
++        // my_pluginsd_sleep();
+         return;
+     }
+ 
+@@ -164,6 +188,7 @@ static void pluginsd_worker_thread(void *arg) {
+                                  spawn_popen_write_fd(cd->unsafe.pi),
+                                  0);
+ 
++        collector_info("[pluginsd_worker_thread_handle_success] Hello!!! before nd_log");
+         nd_log(NDLS_COLLECTORS, NDLP_WARNING,
+                "PLUGINSD: 'host:%s', '%s' (pid %d) disconnected after %zu successful data collections.",
+                rrdhost_hostname(cd->host), string2str(cd->fullfilename), cd->unsafe.pid, count);
+@@ -171,10 +196,27 @@ static void pluginsd_worker_thread(void *arg) {
+         int worker_ret_code = spawn_popen_kill(cd->unsafe.pi, 3 * MSEC_PER_SEC);
+         cd->unsafe.pi = NULL;
+ 
+-        if(likely(worker_ret_code == 0))
++        if(likely(worker_ret_code == 0)) {
+             pluginsd_worker_thread_handle_success(cd);
+-        else
++            /* log for sub-second monitoring */
++            static usec_t last = 0;
++            usec_t now = now_realtime_usec();
++
++            if(likely(last)) {
++                collector_info("[pluginsd_worker_thread_handle_success] now=%llu delta=%llu ms",
++                              (unsigned long long)now,
++                              (unsigned long long)(now - last)/1000);
++            }
++            else {
++                collector_info("[pluginsd_worker_thread_handle_success] now=%llu first_call",
++                              (unsigned long long)now);
++            }
++
++            last = now;
++          
++        } else {
+             pluginsd_worker_thread_handle_error(cd, worker_ret_code);
++        }
+ 
+         cd->unsafe.pid = 0;
+ 
