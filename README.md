@@ -272,14 +272,49 @@ Run all commands from `~/X-Monitor` in one terminal on the **Server**.
 The scripts use SSH (`ssh xmonitor-client`) to start the workloads and
 monitoring clients on the **Client** automatically.
 
-We recommend using `tmux` on the **Server** so experiments continue if
-your SSH connection drops.
+> [!TIP]
+> **Recommended: Run the experiments in tmux.** Watch processes start on
+> both machines in `htop`. If your SSH connection to the Server drops,
+> the experiment continues in the tmux session.
 
-| Action | Command or keys |
-| --- | --- |
-| Start a session | `tmux new -s xmonitor` |
-| Detach and leave the experiment running | Press <kbd>Ctrl</kbd> + <kbd>b</kbd>, release, then press <kbd>d</kbd> |
-| Reattach after reconnecting to the Server | `tmux attach -t xmonitor` |
+In a regular SSH terminal on the **Server**, maximize the window and run
+this command once before starting the experiments.
+
+```bash
+tmux new-session -s xmonitor -c ~/X-Monitor \; \
+  split-window -h 'htop -s STARTTIME -H' \; \
+  split-window -v 'ssh -t xmonitor-client htop -s STARTTIME -H' \; \
+  run-shell 'sleep 2' \; \
+  send-keys I \; select-pane -U \; send-keys I \; select-pane -L
+```
+
+```text
++---------------------------+---------------------------+
+|                           | Server · htop             |
+| Server · command shell    | Newest processes first    |
+|                           +---------------------------+
+| Run the AE scripts here   | Client · htop             |
+|                           | Newest processes first    |
++---------------------------+---------------------------+
+```
+
+Run the commands in [Section 2.3](#23-reproducing-experimental-results)
+in the **left pane**. For example, look for `memcached` on the Server
+and `mutilate` on the Client.
+
+<details>
+<summary>Detach from or reattach to the tmux session</summary>
+
+To leave the experiment running, press <kbd>Ctrl</kbd> + <kbd>b</kbd>,
+release both keys, then press <kbd>d</kbd>.
+
+After reconnecting to the **Server**, run this command to resume the session.
+
+```bash
+tmux attach -t xmonitor
+```
+
+</details>
 
 #### ▪ Experimental Results
 
@@ -434,8 +469,8 @@ Compare each bar with the **No Monitoring** baseline (dashed line).
 
 ### ▪ Interrupted experiments
 
-If SSH disconnects and you were using tmux, [reattach to the session](#22-before-running-experiments)
-to check whether the experiment is still running.
+If SSH disconnects and you were using tmux, reconnect to the **Server** and
+run `tmux attach -t xmonitor` to check the experiment.
 
 ### ▪ Recover the testbed · `Run on Server`
 
