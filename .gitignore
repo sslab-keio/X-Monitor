@@ -14,4 +14,8 @@ figures/out/
 
 AGENTS.md
 
-build/linux/
+/build/
+/src/monitoring-client/client_netdata
+/src/monitoring-client/client_x-monitor
+/src/monitoring-client/test-ae/
+/src/monitoring-client/test-ae-claim*/
