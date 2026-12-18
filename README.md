@@ -89,7 +89,7 @@ To build the full environment on your own Server and Client, follow the
 
 Open two Bash terminals on the **Server**. In both terminals, run
 `cd ~/X-Monitor`. Use **Terminal 1** for Steps ①–② and **Terminal 2**
-for Steps ③–④.
+for Steps ③–④ (which run commands on the Client over SSH).
 
 > [!IMPORTANT]
 > Use the dedicated testbed only. Starting X-Monitor replaces any XDP
@@ -141,7 +141,7 @@ On the Client, mutilate loads 10,000 records and issues reads for five seconds.
 
 > **Expected output** &nbsp; Look for `Total QPS` in the workload summary.
 
-As soon as the shell prompt returns, run Step ④ in **Terminal 2**.
+When the shell prompt returns, run Step ④ in **Terminal 2**.
 
 #### ④ Retrieve Metrics · `Terminal 2`
 
