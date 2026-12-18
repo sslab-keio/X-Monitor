@@ -253,7 +253,7 @@ not finish, see [Troubleshooting](#troubleshooting) before retrying.
 
 ### 2.2 Before Running Experiments
 
-#### ▪ Estimated Time
+#### ■ Estimated Time
 
 The estimates below cover one run of each claim on the provided testbed.
 Human time covers launching commands, generating plots, and reviewing results.
@@ -266,7 +266,7 @@ Compute time includes startup, measurement, and cleanup.
 | [Claim 3](#-claim-3-x-monitor-achieves-low-performance-interference-with-the-monitored-application-at-sub-second-monitoring-intervals) | 11 | ~5 min | ~45 min |
 | **Total** | | **~15 min** | **~1 h 35 min** |
 
-#### ▪ Running Experiments
+#### ■ Running Experiments
 
 Run all commands from `~/X-Monitor` in one terminal on the **Server**.
 The scripts use SSH (`ssh xmonitor-client`) to start the workloads and
@@ -316,7 +316,7 @@ tmux attach -t xmonitor
 
 </details>
 
-#### ▪ Experimental Results
+#### ■ Experimental Results
 
 On the **Server**, each claim has its own results directory (`data/claimN/`)
 and plot directory (`figures/out/claimN/`), where `N` is the claim number.
