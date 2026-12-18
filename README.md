@@ -14,7 +14,7 @@ Read the accepted paper [here](docs/xmonitor.pdf).
 - [Experimental Environment](#experimental-environment)
 - [Building the Software Stack (Optional)](#building-the-software-stack-optional)
 - [1. Getting Started Instructions](#1-getting-started-instructions)
-  - [1.1 Basic Functionality Test](#11-basic-functionality-test)
+  - [1.1 Basic Functionality Test (Kick-the-Tires)](#11-basic-functionality-test-kick-the-tires)
   - [1.2 Cleanup](#12-cleanup)
 - [2. Detailed Instructions](#2-detailed-instructions)
   - [2.1 Artifact Claims](#21-artifact-claims)
@@ -137,7 +137,7 @@ X-Monitor/
 
 > [!IMPORTANT]
 > Artifact evaluators can skip this section. The provided machines are already set up,
-> so proceed to the [Basic Functionality Test](#11-basic-functionality-test).
+> so proceed to the [Basic Functionality Test](#11-basic-functionality-test-kick-the-tires).
 
 The [Manual Setup Guide](docs/setup.md) builds and installs the following
 software.
@@ -155,36 +155,37 @@ software.
 
 ## 1. Getting Started Instructions
 
-### 1.1 Basic Functionality Test
+### 1.1 Basic Functionality Test (Kick-the-Tires)
 
 **Time:** 5–10 minutes<br>
 **Goal:** Verify that X-Monitor can collect Memcached metrics. Use the Client to retrieve two counters and display them in the Server terminal.
 
 Open two Bash terminals on the **Server**. In both terminals, run
-`cd ~/X-Monitor`. Use **Terminal 1** for Steps ①–② and **Terminal 2**
-for Steps ③–④ (which run commands on the Client over SSH).
+`cd ~/X-Monitor`. Use **Terminal 1** for Step ① and **Terminal 2**
+for Steps ②–③ (which run commands on the Client over SSH).
 
 > [!IMPORTANT]
 > Use the dedicated testbed only. Starting X-Monitor replaces any XDP
 > program on the monitoring port.
 
-#### ① Start Memcached · `Terminal 1`
+#### ① Start Memcached and X-Monitor · `Terminal 1`
 
 ```bash
 python3 scripts/getting_started.py server
 ```
 
-> **Expected output** &nbsp; `Memcached is ready.` confirms that Memcached has registered its metrics with the kernel.
+Once Memcached registers its metrics and starts listening, the script
+automatically compiles and attaches the XDP program.
 
-#### ② Start X-Monitor · `Terminal 1`
+> **Expected output** &nbsp; Look for these two messages in order.
+>
+> ```text
+> Memcached is ready.
+> X-Monitor is ready.
+> ```
 
-When you see `Memcached is ready.`, press <kbd>Enter</kbd> in the same
-terminal to compile and attach the XDP program.
-
-> **Expected output** &nbsp; `X-Monitor is ready.`
-
-Once you see this message, leave the command running in **Terminal 1**
-and switch to **Terminal 2** for Step ③.
+When you see `X-Monitor is ready.`, leave the command running in **Terminal 1**
+and switch to **Terminal 2** for Step ②.
 
 <details>
 <summary>Optional: Verify XDP attachment on the Server</summary>
@@ -204,7 +205,7 @@ ip link show dev enp23s0f0np0
 
 </details>
 
-#### ③ Run the Workload · `Terminal 2`
+#### ② Run the Workload · `Terminal 2`
 
 ```bash
 ssh xmonitor-client 'python3 ~/X-Monitor/scripts/getting_started.py workload'
@@ -214,9 +215,9 @@ On the Client, mutilate loads 10,000 records and issues reads for five seconds.
 
 > **Expected output** &nbsp; Look for `Total QPS` in the workload summary.
 
-When the shell prompt returns, run Step ④ in **Terminal 2**.
+When the shell prompt returns, run Step ③ in **Terminal 2**.
 
-#### ④ Retrieve Metrics · `Terminal 2`
+#### ③ Retrieve Metrics · `Terminal 2`
 
 ```bash
 ssh xmonitor-client 'python3 ~/X-Monitor/scripts/getting_started.py metrics'
@@ -231,9 +232,11 @@ The Client sends one UDP request to X-Monitor.
 > total_conns = 3
 > ```
 >
-> The exact values may vary between runs.
+> The exact values may vary between runs. Seeing both counters confirms
+> that the Client retrieved Memcached metrics from X-Monitor.
+> **This completes the kick-the-tires test.**
 
-Once both counters appear, return to **Terminal 1** for [Cleanup](#12-cleanup).
+Return to **Terminal 1** for [Cleanup](#12-cleanup).
 
 ### 1.2 Cleanup
 

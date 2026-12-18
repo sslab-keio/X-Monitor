@@ -1,7 +1,7 @@
 # Manual Setup Guide
 
 **AEC reviewers can skip this guide.** The provided machines are ready for the
-[Basic Functionality Test](../README.md#11-basic-functionality-test).
+[Basic Functionality Test](../README.md#11-basic-functionality-test-kick-the-tires).
 
 Use this guide to prepare your own two dedicated x86-64 machines. See the
 [reference environment](../README.md#experimental-environment) for the
@@ -187,7 +187,7 @@ gcc -o src/serverless-emulation/client src/serverless-emulation/client.c
 
 ## Check the setup
 
-Run the [Basic Functionality Test](../README.md#11-basic-functionality-test)
+Run the [Basic Functionality Test](../README.md#11-basic-functionality-test-kick-the-tires)
 and [Cleanup](../README.md#12-cleanup). Before full experiments, verify that
 the Server can reach the Client over SSH and that both dry runs recognize
 the Server's IRQ configuration.

@@ -55,11 +55,10 @@ def server():
         proc = latency.run_memcached()
         try:
             wait_for_memcached(proc)
-            input("Memcached is ready. Press Enter to start X-Monitor. ")
+            print("Memcached is ready.", flush=True)
             try:
                 attach(proc)
-                print("X-Monitor is ready. Run the Client commands, then press Ctrl+C here.",
-                      flush=True)
+                print("X-Monitor is ready.", flush=True)
                 proc.wait()
                 raise RuntimeError("Memcached exited unexpectedly.")
             finally:
