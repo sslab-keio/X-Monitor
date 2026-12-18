@@ -109,7 +109,16 @@ python3 scripts/getting_started.py server
 
 Press <kbd>Enter</kbd> in the same terminal to compile and attach the XDP program.
 
-> **Expected output** &nbsp; `X-Monitor is ready.` Leave this terminal open and switch to the **Client**.
+> **Expected output** &nbsp; `X-Monitor is ready.` Leave this terminal open.
+
+**Optional verification.** To check that the XDP program is attached to the
+monitoring interface, run the following command in a second terminal on the **Server**.
+
+```bash
+ip link show dev enp23s0f0np0
+```
+
+Look for `prog/xdp` and a program ID in the output.
 
 #### ③ Run the Workload · `Run on Client`
 
