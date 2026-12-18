@@ -157,16 +157,17 @@ software.
 ### 1.1 Basic Functionality Test
 
 **Time:** 5–10 minutes<br>
-**Goal:** Verify that X-Monitor can collect Memcached metrics. Retrieve and display two counters on the Client.
+**Goal:** Verify that X-Monitor can collect Memcached metrics. Use the Client to retrieve two counters and display them in the Server terminal.
 
-Open a Bash terminal at the repository root on each machine. Keep both
-terminals open through cleanup.
+Open two Bash terminals on the **Server**. In both terminals, run
+`cd ~/X-Monitor`. Use **Terminal 1** for Steps ①–② and **Terminal 2**
+for Steps ③–④ (which run commands on the Client over SSH).
 
 > [!IMPORTANT]
 > Use the dedicated testbed only. Starting X-Monitor replaces any XDP
 > program on the monitoring port.
 
-#### ① Start Memcached · `Run on Server`
+#### ① Start Memcached · `Terminal 1`
 
 ```bash
 python3 scripts/getting_started.py server
@@ -174,17 +175,21 @@ python3 scripts/getting_started.py server
 
 > **Expected output** &nbsp; `Memcached is ready.` confirms that Memcached has registered its metrics with the kernel.
 
-#### ② Start X-Monitor · `Run on Server`
+#### ② Start X-Monitor · `Terminal 1`
 
-Press <kbd>Enter</kbd> in the same terminal to compile and attach the XDP program.
+When you see `Memcached is ready.`, press <kbd>Enter</kbd> in the same
+terminal to compile and attach the XDP program.
 
-> **Expected output** &nbsp; `X-Monitor is ready.` Leave this terminal open.
+> **Expected output** &nbsp; `X-Monitor is ready.`
+
+Once you see this message, leave the command running in **Terminal 1**
+and switch to **Terminal 2** for Step ③.
 
 <details>
 <summary>Optional: Verify XDP attachment on the Server</summary>
 
 To check that the XDP program is attached to the monitoring interface,
-run the following command in a second terminal on the **Server**.
+run the following command in **Terminal 2**.
 
 ```bash
 ip link show dev enp23s0f0np0
@@ -198,25 +203,27 @@ ip link show dev enp23s0f0np0
 
 </details>
 
-#### ③ Run the Workload · `Run on Client`
+#### ③ Run the Workload · `Terminal 2`
 
 ```bash
-python3 scripts/getting_started.py workload
+ssh xmonitor-client 'python3 ~/X-Monitor/scripts/getting_started.py workload'
 ```
 
-mutilate loads 10,000 records and issues reads for five seconds.
+On the Client, mutilate loads 10,000 records and issues reads for five seconds.
 
-> **Expected output** &nbsp; Look for `Total QPS` and wait for the shell prompt to return.
+> **Expected output** &nbsp; Look for `Total QPS` in the workload summary.
 
-#### ④ Retrieve Metrics · `Run on Client`
+When the shell prompt returns, run Step ④ in **Terminal 2**.
+
+#### ④ Retrieve Metrics · `Terminal 2`
 
 ```bash
-python3 scripts/getting_started.py metrics
+ssh xmonitor-client 'python3 ~/X-Monitor/scripts/getting_started.py metrics'
 ```
 
 The Client sends one UDP request to X-Monitor.
 
-> **Expected output** &nbsp; The Client displays two Memcached counters.
+> **Expected output** &nbsp; Two Memcached counters appear in **Terminal 2**.
 >
 > ```text
 > total_items = 10000
@@ -225,12 +232,14 @@ The Client sends one UDP request to X-Monitor.
 >
 > The exact values may vary between runs.
 
+Once both counters appear, return to **Terminal 1** for [Cleanup](#12-cleanup).
+
 ### 1.2 Cleanup
 
-Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in the **Server** terminal to detach
+Press <kbd>Ctrl</kbd> + <kbd>C</kbd> in **Terminal 1** to detach
 X-Monitor and stop Memcached. The Client commands exit on their own.
 
-If a step fails, the Server terminal closes unexpectedly, or cleanup does
+If a step fails, Terminal 1 closes unexpectedly, or cleanup does
 not finish, see [Troubleshooting](#troubleshooting) before retrying.
 
 ## 2. Detailed Instructions
@@ -262,9 +271,9 @@ trials per configuration (2 for Claim 1, 11 for Claim 3).
 
 #### ▪ Running Experiments
 
-Run the experiment and plotting commands from the repository root on the
-**Server**. The scripts start workloads and monitoring clients on the
-**Client** over SSH. No separate Client terminal is needed.
+Use one terminal on the **Server** in `~/X-Monitor`. The experiment scripts
+use the same SSH alias as Steps ③–④ to start workloads and monitoring
+clients on the **Client** automatically.
 
 We recommend using `tmux` on the **Server** so experiments continue if
 your SSH connection drops.
@@ -383,7 +392,8 @@ If SSH disconnects and you were using tmux, [reattach to the session](#22-before
 to check whether the experiment is still running.
 
 To stop a running test or experiment, press <kbd>Ctrl</kbd> + <kbd>C</kbd>
-once on the **Server** and wait for cleanup to finish.
+once in the terminal running the experiment (**Terminal 1** for the basic
+test) and wait for cleanup to finish.
 
 ### ▪ Recover the testbed · `Run on Server`
 
