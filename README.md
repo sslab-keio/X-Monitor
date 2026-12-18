@@ -319,12 +319,11 @@ python3 scripts/monitoring_latency.py --claim 1 && \
     ./figures/draw_monitoring_latency.sh --claim 1
 ```
 
-> **Expected results** &nbsp; Open `figures/out/claim1/fig4.pdf`. The complementary
-> cumulative distribution function (CCDF) shows the fraction of requests
-> whose latency exceeds each threshold. Look for a nonzero fraction at
-> **100 ms**, the target sampling interval. These requests were still
-> waiting for a response when the next sample was due. The rightmost
-> marker shows the maximum observed latency.
+Open `figures/out/claim1/fig4.pdf` and check the marker at the target
+sampling interval of **100 ms**.
+
+> **Expected results** &nbsp; The marker should lie above zero. This means
+> that some Netdata responses arrive after the next sample is due.
 
 **Figure 5 · Monitoring interference** · `Run on Server`
 
@@ -348,11 +347,12 @@ python3 scripts/monitoring_interference.py --claim 1 && \
     ./figures/draw_monitoring_interference.sh --claim 1
 ```
 
-> **Expected results** &nbsp; Open `figures/out/claim1/fig5.pdf`. Compare Netdata
-> with **No Monitoring** (dashed line). Expect lower Memcached throughput
-> (left) and higher 99th-percentile read latency (right), though tail latency
-> can vary between runs. Bars show the mean of five trials and error bars
-> show one sample standard deviation.
+Open `figures/out/claim1/fig5.pdf`. Compare the Netdata bar with the
+**No Monitoring** baseline (dashed line) in each panel.
+
+> **Expected results** &nbsp; With Netdata, Memcached throughput should
+> decrease (left) and 99th-percentile read latency should increase (right).
+> This shows how frequent monitoring can slow down the monitored application.
 
 #### 🔷 Claim 2: X-Monitor achieves low-latency monitoring at sub-second monitoring intervals.
 
@@ -386,10 +386,10 @@ Open `figures/out/claim2/monitoring-latency.pdf`. The top row shows kernel
 metrics and the bottom row shows user metrics. From left to right, the
 panels use 500, 1,000, and 2,000 backends.
 
-> **Expected results** &nbsp; Compare the curves at the same percentile.
-> A curve farther left indicates lower monitoring latency. X-Monitor should
-> stay near the left edge across all six panels, even at 2,000 backends.
-> Follow the breaks in the time axis to see Netdata's longest delays.
+> **Expected results** &nbsp; X-Monitor's curve should stay near the left
+> edge in both rows, even under the heaviest load (rightmost panels).
+> Its monitoring latency should remain well below the sampling interval,
+> while Netdata with default scheduling can exceed that interval.
 
 #### 🔷 Claim 3: X-Monitor achieves low performance interference with the monitored application at sub-second monitoring intervals.
 
@@ -423,15 +423,12 @@ python3 scripts/monitoring_interference.py --claim 3 && \
 
 Open `figures/out/claim3/fig11.pdf`. From left to right, the panels show
 throughput, average read latency, and 99th-percentile read latency.
-Bars show the mean across five trials and error bars show one sample
-standard deviation. The plotting command prints percentage changes
-relative to **No Monitoring**.
+Compare each bar with the **No Monitoring** baseline (dashed line).
 
-> **Expected results** &nbsp; In both metric groups, X-Monitor's bars should
-> remain close to the dashed baseline. Look for the clearest difference
-> with Netdata at 100 ms in user metrics. A negative throughput change
-> or a positive latency change indicates a slowdown. Use the error bars
-> to judge how much the measurements vary across trials.
+> **Expected results** &nbsp; With X-Monitor, Memcached throughput and both
+> read latency measures should remain close to the baseline for both
+> kernel and user metrics. At the same monitoring interval, Netdata should
+> cause a more noticeable slowdown, especially when collecting user metrics.
 
 ## Troubleshooting
 
