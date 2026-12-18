@@ -37,10 +37,6 @@ instructions and the repository location on each machine separately.
 Open one Bash terminal on each machine at the repository root. Keep both
 terminals open through cleanup.
 
-The scripts use `sudo` on the **Server** to attach and detach the XDP program
-and adjust NIC IRQ affinity. The provided Server has passwordless `sudo`
-enabled, so you will not need to enter a password.
-
 ## Experimental Environment
 
 ### ▪ System Architecture
@@ -111,14 +107,23 @@ Press <kbd>Enter</kbd> in the same terminal to compile and attach the XDP progra
 
 > **Expected output** &nbsp; `X-Monitor is ready.` Leave this terminal open.
 
-**Optional verification.** To check that the XDP program is attached to the
-monitoring interface, run the following command in a second terminal on the **Server**.
+<details>
+<summary>Optional: Verify XDP attachment on the Server</summary>
+
+To check that the XDP program is attached to the monitoring interface,
+run the following command in a second terminal on the **Server**.
 
 ```bash
 ip link show dev enp23s0f0np0
 ```
 
-Look for `prog/xdp` and a program ID in the output.
+> **Expected output** &nbsp; Look for a line like the following. The program ID may vary.
+>
+> ```text
+> prog/xdp id 1724
+> ```
+
+</details>
 
 #### ③ Run the Workload · `Run on Client`
 
