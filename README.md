@@ -328,23 +328,6 @@ and plot directory (`figures/out/claimN/`), where `N` is the claim number.
 Before rerunning an experiment, copy any CSVs and PDFs you want to keep,
 as the scripts may overwrite them.
 
-To view the generated PDFs locally, download them from the Server using
-`scp` or your preferred file transfer tool.
-
-<details>
-<summary>Example: Download the generated figures using scp</summary>
-
-After plotting, run the following command on your **local machine** while
-connected to the testbed via Tailscale.
-
-```bash
-scp -r maruyama@frose.i.sslab.ics.keio.ac.jp:~/X-Monitor/figures/out .
-```
-
-Open the PDFs under `./out/claimN/` in your current directory.
-
-</details>
-
 ### 2.3 Reproducing Experimental Results
 
 You can evaluate each claim independently.
@@ -378,6 +361,17 @@ python3 scripts/monitoring_latency.py --claim 1 && \
 Open `figures/out/claim1/fig4.pdf` and check the marker at the target
 sampling interval of **100 ms**.
 
+<details>
+<summary>Download Figure 4 (PDF)</summary>
+
+Run this command on your **local machine** while connected via Tailscale.
+
+```bash
+scp maruyama@frose.i.sslab.ics.keio.ac.jp:~/X-Monitor/figures/out/claim1/fig4.pdf .
+```
+
+</details>
+
 > **Expected results** &nbsp; The marker should lie above zero. This means
 > that some Netdata responses arrive after the next sample is due.
 
@@ -405,6 +399,17 @@ python3 scripts/monitoring_interference.py --claim 1 && \
 
 Open `figures/out/claim1/fig5.pdf`. Compare the Netdata bar with the
 **No Monitoring** baseline (dashed line) in each panel.
+
+<details>
+<summary>Download Figure 5 (PDF)</summary>
+
+Run this command on your **local machine** while connected via Tailscale.
+
+```bash
+scp maruyama@frose.i.sslab.ics.keio.ac.jp:~/X-Monitor/figures/out/claim1/fig5.pdf .
+```
+
+</details>
 
 > **Expected results** &nbsp; With Netdata, Memcached throughput should
 > decrease (left) and 99th-percentile read latency should increase (right).
@@ -441,6 +446,17 @@ python3 scripts/monitoring_latency.py --claim 2 && \
 Open `figures/out/claim2/monitoring-latency.pdf`. The top row shows kernel
 metrics and the bottom row shows user metrics. From left to right, the
 panels use 500, 1,000, and 2,000 backends.
+
+<details>
+<summary>Download Figures 8 and 9 (PDF)</summary>
+
+Run this command on your **local machine** while connected via Tailscale.
+
+```bash
+scp maruyama@frose.i.sslab.ics.keio.ac.jp:~/X-Monitor/figures/out/claim2/monitoring-latency.pdf .
+```
+
+</details>
 
 > **Expected results** &nbsp; X-Monitor's curve should stay near the left
 > edge in both rows, even under the heaviest load (rightmost panels).
@@ -480,6 +496,17 @@ python3 scripts/monitoring_interference.py --claim 3 && \
 Open `figures/out/claim3/fig11.pdf`. From left to right, the panels show
 throughput, average read latency, and 99th-percentile read latency.
 Compare each bar with the **No Monitoring** baseline (dashed line).
+
+<details>
+<summary>Download Figure 11 (PDF)</summary>
+
+Run this command on your **local machine** while connected via Tailscale.
+
+```bash
+scp maruyama@frose.i.sslab.ics.keio.ac.jp:~/X-Monitor/figures/out/claim3/fig11.pdf .
+```
+
+</details>
 
 > **Expected results** &nbsp; Compared with No Monitoring, X-Monitor causes
 > little decrease in Memcached throughput and little increase in read latency.
