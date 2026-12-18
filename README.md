@@ -425,10 +425,10 @@ Open `figures/out/claim3/fig11.pdf`. From left to right, the panels show
 throughput, average read latency, and 99th-percentile read latency.
 Compare each bar with the **No Monitoring** baseline (dashed line).
 
-> **Expected results** &nbsp; X-Monitor causes little degradation in Memcached
-> throughput and latency compared with No Monitoring. Netdata causes more
-> noticeable performance degradation, particularly when collecting user
-> metrics at a 100 ms interval.
+> **Expected results** &nbsp; Compared with No Monitoring, X-Monitor causes
+> little decrease in Memcached throughput and little increase in read latency.
+> Netdata causes more noticeable performance degradation, particularly
+> when collecting user metrics at a 100 ms interval.
 
 ## Troubleshooting
 
