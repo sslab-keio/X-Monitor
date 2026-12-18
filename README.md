@@ -28,8 +28,8 @@ Read the accepted paper [here](docs/xmonitor.pdf).
 ## [For Artifact Evaluators] Access to testbed machines in our lab
 
 We provide the Artifact Evaluation Committee (AEC) with two preconfigured
-bare-metal machines, the **Server** and the **Client**. Every command in this README runs on the Server, and the experiment
-scripts reach the Client over SSH.
+bare-metal machines, the **Server** and the **Client**. Run all experiment
+commands on the Server. The scripts reach the Client over SSH.
 
 > [!IMPORTANT]
 > To avoid interference, only one evaluator should use the testbed at a time
@@ -73,7 +73,7 @@ NAME="Ubuntu"
 ...
 ```
 
-All subsequent commands run on the **Server**.
+Run the following commands on the **Server** unless otherwise noted.
 
 ## Experimental Environment
 
@@ -271,7 +271,7 @@ Compute time includes startup, measurement, and cleanup.
 
 #### ■ Running Experiments
 
-Run all commands from `~/X-Monitor` in one terminal on the **Server**.
+Run the experiment and plotting commands from `~/X-Monitor` in one terminal on the **Server**.
 The scripts use SSH (`ssh xmonitor-client`) to start the workloads and
 monitoring clients on the **Client** automatically.
 
@@ -328,6 +328,23 @@ and plot directory (`figures/out/claimN/`), where `N` is the claim number.
 Before rerunning an experiment, copy any CSVs and PDFs you want to keep,
 as the scripts may overwrite them.
 
+To view the generated PDFs locally, download them from the Server using
+`scp` or your preferred file transfer tool.
+
+<details>
+<summary>Example: Download the generated figures using scp</summary>
+
+After plotting, run the following command on your **local machine** while
+connected to the testbed via Tailscale.
+
+```bash
+scp -r maruyama@frose.i.sslab.ics.keio.ac.jp:~/X-Monitor/figures/out .
+```
+
+Open the PDFs under `./out/claimN/` in your current directory.
+
+</details>
+
 ### 2.3 Reproducing Experimental Results
 
 You can evaluate each claim independently.
@@ -337,7 +354,7 @@ You can evaluate each claim independently.
 Both experiments collect Memcached user metrics using Netdata's default
 scheduling policy.
 
-**Figure 4 · Monitoring latency** · `Run on Server`
+**Figure 4 · Monitoring latency**
 
 <details>
 <summary>Experiment steps and settings</summary>
@@ -364,7 +381,7 @@ sampling interval of **100 ms**.
 > **Expected results** &nbsp; The marker should lie above zero. This means
 > that some Netdata responses arrive after the next sample is due.
 
-**Figure 5 · Monitoring interference** · `Run on Server`
+**Figure 5 · Monitoring interference**
 
 <details>
 <summary>Experiment steps and settings</summary>
@@ -398,7 +415,7 @@ Open `figures/out/claim1/fig5.pdf`. Compare the Netdata bar with the
 Compare X-Monitor against three Netdata configurations (default, nice −19,
 and FIFO priority 99). All use a 100 ms monitoring interval.
 
-**Figures 8 and 9 · Monitoring latency** · `Run on Server`
+**Figures 8 and 9 · Monitoring latency**
 
 <details>
 <summary>Experiment steps and settings</summary>
@@ -436,7 +453,7 @@ Measure Memcached performance with and without monitoring for both kernel
 and user metrics. Compare X-Monitor at 100 ms with Netdata at 1,000 ms
 (default) and 100 ms (default, nice, and FIFO).
 
-**Figure 11 · Monitoring interference** · `Run on Server`
+**Figure 11 · Monitoring interference**
 
 <details>
 <summary>Experiment steps and settings</summary>
