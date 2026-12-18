@@ -468,13 +468,6 @@ Compare each bar with the **No Monitoring** baseline (dashed line).
 
 ## Troubleshooting
 
-### ▪ Interrupted experiments
-
-If SSH disconnects and you were using tmux, reconnect to the **Server** and
-run `tmux attach -t xmonitor` to check the experiment.
-
-### ▪ Recover the testbed · `Run on Server`
-
 If a test or experiment exits unexpectedly, XDP attachment fails, a
 monitoring request times out, or cleanup fails, wait for the test or
 experiment to exit before running the following command on the **Server**.
