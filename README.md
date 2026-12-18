@@ -6,6 +6,7 @@ X-Monitor is a monitoring agent for cloud-native services that leverages the eXp
 
 This repository contains the source code and instructions for reproducing the key experimental results of our NSDI '27 paper **X-Monitor: Cloud-Native Agent for Sub-second Timescale Monitoring**.
 
+Read the accepted paper [here](docs/xmonitor.pdf).
 
 ## Contents
 
@@ -265,15 +266,11 @@ Compute time includes startup, measurement, and cleanup.
 | [Claim 3](#-claim-3-x-monitor-achieves-low-performance-interference-with-the-monitored-application-at-sub-second-monitoring-intervals) | 11 | ~5 min | ~45 min |
 | **Total** | | **~15 min** | **~1 h 35 min** |
 
-Monitoring latency takes about one minute of sampling per configuration
-(1 for Claim 1, 24 for Claim 2). Monitoring interference uses five 40-second
-trials per configuration (2 for Claim 1, 11 for Claim 3).
-
 #### ▪ Running Experiments
 
-Use one terminal on the **Server** in `~/X-Monitor`. The experiment scripts
-use the same SSH alias as Steps ③–④ to start workloads and monitoring
-clients on the **Client** automatically.
+Run all commands from `~/X-Monitor` in one terminal on the **Server**.
+The scripts use SSH (`ssh xmonitor-client`) to start the workloads and
+monitoring clients on the **Client** automatically.
 
 We recommend using `tmux` on the **Server** so experiments continue if
 your SSH connection drops.
@@ -284,52 +281,71 @@ your SSH connection drops.
 | Detach and leave the experiment running | Press <kbd>Ctrl</kbd> + <kbd>b</kbd>, release, then press <kbd>d</kbd> |
 | Reattach after reconnecting to the Server | `tmux attach -t xmonitor` |
 
-The scripts temporarily change NIC IRQ affinity on the Server and print
-`Original IRQ affinity verified` after verifying its restoration.
-
 #### ▪ Experimental Results
 
 On the **Server**, each claim has its own results directory (`data/claimN/`)
 and plot directory (`figures/out/claimN/`), where `N` is the claim number.
 
-- **Monitoring latency** reruns overwrite the CSV files for the same configurations.
-- **Monitoring interference** reruns create a new timestamped directory.
-  The plotting script selects the newest run by default.
-- **Plots** replace the corresponding PDFs when regenerated. Copy any CSVs
-  and PDFs you want to keep before rerunning.
+Before rerunning an experiment, copy any CSVs and PDFs you want to keep,
+as the scripts may overwrite them.
 
 ### 2.3 Reproducing Experimental Results
 
-Each claim can be evaluated independently. Run the commands in order on the
-**Server**. Wait for each measurement to finish successfully before plotting.
+You can evaluate each claim independently.
 
 #### 🔷 Claim 1: Traditional monitoring agents cannot achieve low-latency and low-interference monitoring.
 
-Measure Netdata with its default scheduling policy and a 100 ms interval.
-Both experiments collect Memcached user metrics.
-
-Run the latency experiment with 2,000 backends.
+Both experiments collect Memcached user metrics using Netdata's default
+scheduling policy.
 
 **Figure 4 · Monitoring latency** · `Run on Server`
 
+<details>
+<summary>Experiment steps and settings</summary>
+
+1. The Server starts a four-thread Memcached instance, a microservice
+   frontend with 2,000 backends, and Netdata on CPUs 0–1.
+2. The Client generates microservice traffic and uses mutilate to load
+   10,000 records into Memcached and issue reads.
+3. Under this load, the Client requests Memcached metrics from Netdata
+   at a target interval of 100 ms for about one minute. The script copies
+   the per-request latency measurements to the Server.
+
+</details>
+
 ```bash
-python3 scripts/monitoring_latency.py --claim 1
-./figures/draw_monitoring_latency.sh --claim 1
+# Run the measurement and plot Figure 4 on success.
+python3 scripts/monitoring_latency.py --claim 1 && \
+    ./figures/draw_monitoring_latency.sh --claim 1
 ```
 
 > **Expected results** &nbsp; Open `figures/out/claim1/fig4.pdf`. The complementary
 > cumulative distribution function (CCDF) shows the fraction of requests
 > whose latency exceeds each threshold. Look for a nonzero fraction at
-> 100 ms, the monitoring interval. The rightmost marker shows the maximum
-> observed latency.
-
-Run Memcached alone and then with Netdata, without the backend workload.
+> **100 ms**, the target sampling interval. These requests were still
+> waiting for a response when the next sample was due. The rightmost
+> marker shows the maximum observed latency.
 
 **Figure 5 · Monitoring interference** · `Run on Server`
 
+<details>
+<summary>Experiment steps and settings</summary>
+
+1. The Server runs one four-thread Memcached instance on CPUs 0–1 without
+   the microservice workload. It runs two configurations, first without
+   monitoring and then with Netdata on the same CPUs.
+2. For each configuration, the Client preloads 10,000 records. In the
+   Netdata run, it also polls Memcached metrics every 100 ms.
+3. The Client runs five 40-second read-only trials with 24 mutilate threads
+   per configuration. The script records throughput and read latency for
+   each trial.
+
+</details>
+
 ```bash
-python3 scripts/monitoring_interference.py --claim 1
-./figures/draw_monitoring_interference.sh --claim 1
+# Run the measurement and plot Figure 5 on success.
+python3 scripts/monitoring_interference.py --claim 1 && \
+    ./figures/draw_monitoring_interference.sh --claim 1
 ```
 
 > **Expected results** &nbsp; Open `figures/out/claim1/fig5.pdf`. Compare Netdata
@@ -345,9 +361,25 @@ and FIFO priority 99). All use a 100 ms monitoring interval.
 
 **Figures 8 and 9 · Monitoring latency** · `Run on Server`
 
+<details>
+<summary>Experiment steps and settings</summary>
+
+1. For each configuration, the Server starts Memcached and a microservice
+   frontend with 500, 1,000, or 2,000 backends on CPUs 0–1. It attaches
+   X-Monitor to the monitoring interface or starts Netdata.
+2. The Client generates microservice traffic and uses mutilate to issue
+   Memcached reads. It requests either kernel or Memcached metrics at a
+   target interval of 100 ms.
+3. The script samples request latency for about one minute per configuration
+   and copies the CSVs to the Server. The four monitoring configurations,
+   two metric types, and three backend counts yield 24 runs.
+
+</details>
+
 ```bash
-python3 scripts/monitoring_latency.py --claim 2
-./figures/draw_monitoring_latency.sh --claim 2
+# Run the measurement and plot Figures 8 and 9 on success.
+python3 scripts/monitoring_latency.py --claim 2 && \
+    ./figures/draw_monitoring_latency.sh --claim 2
 ```
 
 Open `figures/out/claim2/monitoring-latency.pdf`. The top row shows kernel
@@ -367,9 +399,26 @@ and user metrics. Compare X-Monitor at 100 ms with Netdata at 1,000 ms
 
 **Figure 11 · Monitoring interference** · `Run on Server`
 
+<details>
+<summary>Experiment steps and settings</summary>
+
+1. The Server starts a four-thread Memcached instance on CPUs 0–1 for each
+   configuration, without the microservice workload. The Client preloads
+   10,000 records.
+2. The script tests 11 configurations. After one unmonitored baseline,
+   the Server runs Netdata with four settings and attaches X-Monitor
+   in a separate run for each metric type. The Client polls the active agent
+   throughout each monitored trial.
+3. The Client runs five 40-second read-only trials per configuration using
+   24 mutilate threads. The script saves throughput and read latency in a
+   timestamped directory. The plot uses the newest run.
+
+</details>
+
 ```bash
-python3 scripts/monitoring_interference.py --claim 3
-./figures/draw_monitoring_interference.sh --claim 3
+# Run the measurement and plot Figure 11 on success.
+python3 scripts/monitoring_interference.py --claim 3 && \
+    ./figures/draw_monitoring_interference.sh --claim 3
 ```
 
 Open `figures/out/claim3/fig11.pdf`. From left to right, the panels show
@@ -391,15 +440,11 @@ relative to **No Monitoring**.
 If SSH disconnects and you were using tmux, [reattach to the session](#22-before-running-experiments)
 to check whether the experiment is still running.
 
-To stop a running test or experiment, press <kbd>Ctrl</kbd> + <kbd>C</kbd>
-once in the terminal running the experiment (**Terminal 1** for the basic
-test) and wait for cleanup to finish.
-
 ### ▪ Recover the testbed · `Run on Server`
 
 If a test or experiment exits unexpectedly, XDP attachment fails, a
-monitoring request times out, or cleanup fails, stop any remaining run
-as described above. Then run the following command on the **Server**.
+monitoring request times out, or cleanup fails, wait for the test or
+experiment to exit before running the following command on the **Server**.
 
 ```bash
 python3 scripts/cleanup.py
@@ -412,4 +457,3 @@ pending IRQ affinity changes from the current boot.
 Wait for `Cleanup complete.` before restarting the basic test from Step 1
 or rerunning the failed measurement. If recovery fails or the problem
 persists, please contact the authors.
-
