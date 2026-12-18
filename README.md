@@ -9,9 +9,9 @@ This repository contains the source code and instructions for reproducing the ke
 
 ## Contents
 
-- [Access](#access)
+- [[For Artifact Evaluators] Access to testbed machines in our lab](#for-artifact-evaluators-access-to-testbed-machines-in-our-lab)
 - [Experimental Environment](#experimental-environment)
-- [Environment Setup](#environment-setup)
+- [Building the Software Stack](#building-the-software-stack)
 - [1. Getting Started Instructions](#1-getting-started-instructions)
   - [1.1 Basic Functionality Test](#11-basic-functionality-test)
   - [1.2 Cleanup](#12-cleanup)
@@ -24,37 +24,80 @@ This repository contains the source code and instructions for reproducing the ke
     - [Claim 3 (Figure 11)](#-claim-3-x-monitor-achieves-low-performance-interference-with-the-monitored-application-at-sub-second-monitoring-intervals)
 - [Troubleshooting](#troubleshooting)
 
-## Access
+## [For Artifact Evaluators] Access to testbed machines in our lab
 
 We provide the Artifact Evaluation Committee (AEC) with two preconfigured
-bare-metal machines, the **Server** and the **Client**. We share access
-instructions for the Server separately.
+bare-metal machines, the **Server** and the **Client**. Every command in this README runs on the Server, and the experiment
+scripts reach the Client over SSH.
 
 > [!IMPORTANT]
 > To avoid interference, only one evaluator should use the testbed at a time
 > throughout the artifact evaluation.
 
-Enter all commands in this README on the **Server**. The preconfigured
-SSH alias `xmonitor-client` lets you run commands on the **Client**
-without opening a separate login session.
+The testbed is reachable through Tailscale. Install [Tailscale](https://tailscale.com/download), then run:
+
+```bash
+# Linux
+tailscale down
+tailscale up \
+    --auth-key=<AUTH_KEY_PROVIDED_BY_AUTHORS> \
+    --accept-routes \
+    --force-reauth \
+    --hostname=aec-reviewer
+
+# macOS
+/Applications/Tailscale.app/Contents/MacOS/Tailscale down
+/Applications/Tailscale.app/Contents/MacOS/Tailscale up \
+    --auth-key=<AUTH_KEY_PROVIDED_BY_AUTHORS> \
+    --accept-routes \
+    --force-reauth \
+    --hostname=aec-reviewer
+```
+
+These commands switch your Tailscale client to our network (tailnet). We share an auth key with the AEC separately.
+
+> [!WARNING]
+> Your device name is visible to the authors in our Tailscale
+> admin console. To preserve your anonymity, set a neutral device name with
+> `--hostname` as shown above, and do not use a name that identifies you.
+
+We have registered evaluators' SSH public key on the Server.
+Once you have joined the tailnet, you can log in with the corresponding
+private key. To check access to our server machine:
+
+```bash
+$ ssh maruyama@frose.i.sslab.ics.keio.ac.jp cat /etc/os-release
+PRETTY_NAME="Ubuntu 24.04.2 LTS"
+NAME="Ubuntu"
+...
+```
+
+All subsequent commands run on the **Server**.
 
 ## Experimental Environment
 
 ### ▪ System Architecture
 
-The **Server** runs Memcached and X-Monitor. The **Client** generates
-application traffic with mutilate and requests metrics over a separate
-network port. Both ports on each machine operate at 100 Gb/s.
+The **Server** runs the monitored applications, such as memcached, and X-Monitor.
+The **Client** generates the workload traffic with load generators and requests metrics over a separate network port.
 
 ```text
-Client                                             Server
-mutilate          <--- TCP workload ---> Memcached
-Monitoring client <--- UDP metrics  ---> X-Monitor (XDP)
++-----------------------------------+         +-----------------------------+
+| Server (running patched kernel)   |         | Client                      |
+|                      +----------+ |         | +----------+                |
+|                      | NIC      | |         | | NIC      |                |
+| +----------------+   | +------+ | | 100 GbE | | +------+ | +------------+ |
+| | Monitored      |-----| Port |=================| Port |---| Load       | |
+| | application(s) |   | +------+ | |         | | +------+ | | generator  | |
+| +----------------+   |          | |         | |          | +------------+ |
+|   ^ reads metrics    |          | |         | |          |                |
+| +----------------+   | +------+ | | 100 GbE | | +------+ | +------------+ |
+| | X-Monitor      |-----| Port |=================| Port |---| Monitoring | |
+| | (XDP)          |   | +------+ | |         | | +------+ | | client     | |
+| +----------------+   |          | |         | |          | +------------+ |
+|                      +----------+ |         | +----------+                |
++-----------------------------------+         +-----------------------------+
 ```
-
-On startup, Memcached registers its metric locations with the patched
-kernel. When a request arrives, the XDP program reads the registered metrics
-through a BPF helper and sends them back in the response packet.
 
 ### ▪ Hardware and Software Specifications
 
@@ -68,17 +111,46 @@ Both machines run Ubuntu 24.04 LTS.
 | Linux kernel | 6.8.12+ with X-Monitor patches | 6.8.0-31-generic |
 | Software | X-Monitor, patched Memcached and Netdata | mutilate and monitoring clients |
 
-The Git submodules in [`vanilla/`](vanilla/) pin the upstream revisions.
-[`patches/`](patches/) contains the changes we apply to Linux, LLVM, Memcached, and Netdata on the Server.
+The repository is organized as follows:
 
-## Environment Setup
+```text
+X-Monitor/
+├── vanilla/                  # Upstream sources as Git submodules
+│   └── ...
+├── patches/                  # Our changes to the upstream sources
+│   ├── linux.patch           #   Metric registration and BPF helper
+│   ├── llvm.patch            #   BPF backend
+│   ├── memcached.patch       #   Registers Memcached metrics with the kernel
+│   └── netdata.patch
+├── src/
+│   ├── xdp/                  # X-Monitor XDP programs
+│   ├── monitoring-client/    # Monitoring clients for X-Monitor and Netdata (Client)
+│   └── serverless-emulation/ # Microservice frontend, backends, and client
+├── setup/
+├── scripts/                  # Getting started, experiment, and cleanup scripts
+├── figures/                  # Plotting scripts
+└── data/                     # Stores experimental results
+```
 
-Both machines are ready to use. We have installed the kernels, toolchains,
-dependencies, and patched software and configured the network. AEC reviewers
-can skip setup and proceed to the [Basic Functionality Test](#11-basic-functionality-test).
+## Building the Software Stack
 
-To build the full environment on your own Server and Client, follow the
-[Manual Setup Guide](docs/setup.md).
+The [Manual Setup Guide](docs/setup.md) builds and installs the following
+software.
+
+- Server
+  - Linux kernel with the X-Monitor patches
+  - LLVM and Clang with a patched BPF backend
+  - Memcached with the metric registration patch
+  - Netdata with our patch, the baseline monitoring agent
+  - Microservice frontend and backends
+- Client
+  - mutilate, the Memcached load generator
+  - Monitoring clients for X-Monitor and Netdata
+  - Microservice workload client
+
+> [!IMPORTANT]
+> Artifact evaluators can skip this section. The provided machines are already set up,
+> so proceed to the [Basic Functionality Test](#11-basic-functionality-test).
 
 ## 1. Getting Started Instructions
 
@@ -340,3 +412,4 @@ pending IRQ affinity changes from the current boot.
 Wait for `Cleanup complete.` before restarting the basic test from Step 1
 or rerunning the failed measurement. If recovery fails or the problem
 persists, please contact the authors.
+
