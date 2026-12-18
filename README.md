@@ -6,8 +6,6 @@ X-Monitor is a monitoring agent for cloud-native services that leverages the eXp
 
 This repository contains the source code and instructions for reproducing the key experimental results of our [NSDI '27 paper](docs/xmonitor.pdf) **X-Monitor: Cloud-Native Agent for Sub-second Timescale Monitoring**.
 
-Read the accepted paper [here](docs/xmonitor.pdf).
-
 ## Contents
 
 - [[For Artifact Evaluators] Access to testbed machines in our lab](#for-artifact-evaluators-access-to-testbed-machines-in-our-lab)
@@ -28,7 +26,7 @@ Read the accepted paper [here](docs/xmonitor.pdf).
 ## [For Artifact Evaluators] Access to testbed machines in our lab
 
 We provide the Artifact Evaluation Committee (AEC) with two
-bare-metal machines, the **Server** and the **Client**. Run all experiment
+preconfigured bare-metal machines, the **Server** and the **Client**. Run all experiment
 commands on the Server. The scripts reach the Client over SSH.
 
 > [!IMPORTANT]
