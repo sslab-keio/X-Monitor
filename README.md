@@ -4,7 +4,7 @@
 
 X-Monitor is a monitoring agent for cloud-native services that leverages the eXpress Data Path (XDP) to achieve low-latency and low-interference monitoring at sub-second intervals.
 
-This repository contains the source code and instructions for reproducing the key experimental results of our NSDI '27 paper **X-Monitor: Cloud-Native Agent for Sub-second Timescale Monitoring**.
+This repository contains the source code and instructions for reproducing the key experimental results of our [NSDI '27 paper](docs/xmonitor.pdf) **X-Monitor: Cloud-Native Agent for Sub-second Timescale Monitoring**.
 
 Read the accepted paper [here](docs/xmonitor.pdf).
 
@@ -27,13 +27,13 @@ Read the accepted paper [here](docs/xmonitor.pdf).
 
 ## [For Artifact Evaluators] Access to testbed machines in our lab
 
-We provide the Artifact Evaluation Committee (AEC) with two preconfigured
+We provide the Artifact Evaluation Committee (AEC) with two
 bare-metal machines, the **Server** and the **Client**. Run all experiment
 commands on the Server. The scripts reach the Client over SSH.
 
 > [!IMPORTANT]
-> To avoid interference, only one evaluator should use the testbed at a time
-> throughout the artifact evaluation.
+> To avoid performance fluctuations, only one evaluator should use the
+> testbed at a time throughout the artifact evaluation.
 
 The testbed is reachable through Tailscale. Install [Tailscale](https://tailscale.com/download), then run:
 
@@ -158,7 +158,7 @@ software.
 ### 1.1 Basic Functionality Test (Kick-the-Tires)
 
 **Time:** 5–10 minutes<br>
-**Goal:** Verify that X-Monitor can collect Memcached metrics. Use the Client to retrieve two counters and display them in the Server terminal.
+**Goal:** Verify that X-Monitor can collect Memcached metrics (the numbers of items and connections).
 
 Open two Bash terminals on the **Server**. In both terminals, run
 `cd ~/X-Monitor`. Use **Terminal 1** for Step ① and **Terminal 2**
@@ -276,7 +276,7 @@ The scripts use SSH (`ssh xmonitor-client`) to start the workloads and
 monitoring clients on the **Client** automatically.
 
 > [!TIP]
-> **Recommended: Start tmux with the command below.**
+> **Recommended: Start tmux with the command below on the Server.**
 > It opens the three panes shown in the diagram and starts `htop` in the
 > two right panes so you can watch processes on the Server and Client.
 > If your SSH connection to the Server drops, the experiment continues in tmux.
@@ -339,8 +339,14 @@ scheduling policy.
 
 **Figure 4 · Monitoring latency**
 
+```bash
+# Run the measurement and plot Figure 4 on success.
+python3 scripts/monitoring_latency.py --claim 1 && \
+    ./figures/draw_monitoring_latency.sh --claim 1
+```
+
 <details>
-<summary>Experiment steps and settings</summary>
+<summary>Inside the script:</summary>
 
 1. The Server starts a four-thread Memcached instance, a microservice
    frontend with 2,000 backends, and Netdata on CPUs 0–1.
@@ -351,12 +357,6 @@ scheduling policy.
    the per-request latency measurements to the Server.
 
 </details>
-
-```bash
-# Run the measurement and plot Figure 4 on success.
-python3 scripts/monitoring_latency.py --claim 1 && \
-    ./figures/draw_monitoring_latency.sh --claim 1
-```
 
 Open `figures/out/claim1/fig4.pdf` and check the marker at the target
 sampling interval of **100 ms**.
@@ -377,8 +377,14 @@ scp maruyama@frose.i.sslab.ics.keio.ac.jp:~/X-Monitor/figures/out/claim1/fig4.pd
 
 **Figure 5 · Monitoring interference**
 
+```bash
+# Run the measurement and plot Figure 5 on success.
+python3 scripts/monitoring_interference.py --claim 1 && \
+    ./figures/draw_monitoring_interference.sh --claim 1
+```
+
 <details>
-<summary>Experiment steps and settings</summary>
+<summary>Inside the script:</summary>
 
 1. The Server runs one four-thread Memcached instance on CPUs 0–1 without
    the microservice workload. It runs two configurations, first without
@@ -390,12 +396,6 @@ scp maruyama@frose.i.sslab.ics.keio.ac.jp:~/X-Monitor/figures/out/claim1/fig4.pd
    each trial.
 
 </details>
-
-```bash
-# Run the measurement and plot Figure 5 on success.
-python3 scripts/monitoring_interference.py --claim 1 && \
-    ./figures/draw_monitoring_interference.sh --claim 1
-```
 
 Open `figures/out/claim1/fig5.pdf`. Compare the Netdata bar with the
 **No Monitoring** baseline (dashed line) in each panel.
@@ -422,8 +422,14 @@ and FIFO priority 99). All use a 100 ms monitoring interval.
 
 **Figures 8 and 9 · Monitoring latency**
 
+```bash
+# Run the measurement and plot Figures 8 and 9 on success.
+python3 scripts/monitoring_latency.py --claim 2 && \
+    ./figures/draw_monitoring_latency.sh --claim 2
+```
+
 <details>
-<summary>Experiment steps and settings</summary>
+<summary>Inside the script:</summary>
 
 1. For each configuration, the Server starts Memcached and a microservice
    frontend with 500, 1,000, or 2,000 backends on CPUs 0–1. It attaches
@@ -436,12 +442,6 @@ and FIFO priority 99). All use a 100 ms monitoring interval.
    two metric types, and three backend counts yield 24 runs.
 
 </details>
-
-```bash
-# Run the measurement and plot Figures 8 and 9 on success.
-python3 scripts/monitoring_latency.py --claim 2 && \
-    ./figures/draw_monitoring_latency.sh --claim 2
-```
 
 Open `figures/out/claim2/monitoring-latency.pdf`. The top row shows kernel
 metrics and the bottom row shows user metrics. From left to right, the
@@ -471,8 +471,14 @@ and user metrics. Compare X-Monitor at 100 ms with Netdata at 1,000 ms
 
 **Figure 11 · Monitoring interference**
 
+```bash
+# Run the measurement and plot Figure 11 on success.
+python3 scripts/monitoring_interference.py --claim 3 && \
+    ./figures/draw_monitoring_interference.sh --claim 3
+```
+
 <details>
-<summary>Experiment steps and settings</summary>
+<summary>Inside the script:</summary>
 
 1. The Server starts a four-thread Memcached instance on CPUs 0–1 for each
    configuration, without the microservice workload. The Client preloads
@@ -486,12 +492,6 @@ and user metrics. Compare X-Monitor at 100 ms with Netdata at 1,000 ms
    timestamped directory. The plot uses the newest run.
 
 </details>
-
-```bash
-# Run the measurement and plot Figure 11 on success.
-python3 scripts/monitoring_interference.py --claim 3 && \
-    ./figures/draw_monitoring_interference.sh --claim 3
-```
 
 Open `figures/out/claim3/fig11.pdf`. From left to right, the panels show
 throughput, average read latency, and 99th-percentile read latency.
