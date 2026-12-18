@@ -11,7 +11,7 @@ This repository contains the source code and instructions for reproducing the ke
 
 - [[For Artifact Evaluators] Access to testbed machines in our lab](#for-artifact-evaluators-access-to-testbed-machines-in-our-lab)
 - [Experimental Environment](#experimental-environment)
-- [Building the Software Stack](#building-the-software-stack)
+- [Building the Software Stack (Optional)](#building-the-software-stack-optional)
 - [1. Getting Started Instructions](#1-getting-started-instructions)
   - [1.1 Basic Functionality Test](#11-basic-functionality-test)
   - [1.2 Cleanup](#12-cleanup)
@@ -132,7 +132,11 @@ X-Monitor/
 └── data/                     # Stores experimental results
 ```
 
-## Building the Software Stack
+## Building the Software Stack (Optional)
+
+> [!IMPORTANT]
+> Artifact evaluators can skip this section. The provided machines are already set up,
+> so proceed to the [Basic Functionality Test](#11-basic-functionality-test).
 
 The [Manual Setup Guide](docs/setup.md) builds and installs the following
 software.
@@ -147,10 +151,6 @@ software.
   - mutilate, the Memcached load generator
   - Monitoring clients for X-Monitor and Netdata
   - Microservice workload client
-
-> [!IMPORTANT]
-> Artifact evaluators can skip this section. The provided machines are already set up,
-> so proceed to the [Basic Functionality Test](#11-basic-functionality-test).
 
 ## 1. Getting Started Instructions
 
