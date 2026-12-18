@@ -273,12 +273,13 @@ The scripts use SSH (`ssh xmonitor-client`) to start the workloads and
 monitoring clients on the **Client** automatically.
 
 > [!TIP]
-> **Recommended: Run the experiments in tmux.** Watch processes start on
-> both machines in `htop`. If your SSH connection to the Server drops,
-> the experiment continues in the tmux session.
+> **Recommended: Start tmux with the command below.**
+> It opens the three panes shown in the diagram and starts `htop` in the
+> two right panes so you can watch processes on the Server and Client.
+> If your SSH connection to the Server drops, the experiment continues in tmux.
 
-In a regular SSH terminal on the **Server**, maximize the window and run
-this command once before starting the experiments.
+Maximize your SSH terminal window and run the command once on the **Server**
+before starting the experiments.
 
 ```bash
 tmux new-session -s xmonitor -c ~/X-Monitor \; \
