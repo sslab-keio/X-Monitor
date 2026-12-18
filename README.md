@@ -11,7 +11,7 @@ This repository contains the source code and instructions for reproducing the ke
 
 - [[For Artifact Evaluators] Access to testbed machines in our lab](#for-artifact-evaluators-access-to-testbed-machines-in-our-lab)
 - [Experimental Environment](#experimental-environment)
-- [Building the Patched Kernel and Software](#building-the-patched-kernel-and-software)
+- [Building the Software Stack](#building-the-software-stack)
 - [1. Getting Started Instructions](#1-getting-started-instructions)
   - [1.1 Basic Functionality Test](#11-basic-functionality-test)
   - [1.2 Cleanup](#12-cleanup)
@@ -132,14 +132,25 @@ X-Monitor/
 └── data/                     # Stores experimental results
 ```
 
-## Building the Patched Kernel and Software
+## Building the Software Stack
 
-Both machines are ready to use. We have installed the kernels, toolchains,
-dependencies, and patched software and configured the network. AEC reviewers
-can skip setup and proceed to the [Basic Functionality Test](#11-basic-functionality-test).
+The [Manual Setup Guide](docs/setup.md) builds and installs the following
+software.
 
-To build the full environment on your own Server and Client, follow the
-[Manual Setup Guide](docs/setup.md).
+- Server
+  - Linux kernel with the X-Monitor patches
+  - LLVM and Clang with a patched BPF backend
+  - Memcached with the metric registration patch
+  - Netdata with our patch, the baseline monitoring agent
+  - Microservice frontend and backends
+- Client
+  - mutilate, the Memcached load generator
+  - Monitoring clients for X-Monitor and Netdata
+  - Microservice workload client
+
+> [!IMPORTANT]
+> Artifact evaluators can skip this section. The provided machines are already set up,
+> so proceed to the [Basic Functionality Test](#11-basic-functionality-test).
 
 ## 1. Getting Started Instructions
 
