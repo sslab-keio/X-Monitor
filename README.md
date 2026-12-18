@@ -11,6 +11,7 @@ This repository contains the source code and instructions for reproducing the ke
 
 - [Access](#access)
 - [Experimental Environment](#experimental-environment)
+- [Environment Setup](#environment-setup)
 - [1. Getting Started Instructions](#1-getting-started-instructions)
   - [1.1 Basic Functionality Test](#11-basic-functionality-test)
   - [1.2 Cleanup](#12-cleanup)
@@ -18,9 +19,9 @@ This repository contains the source code and instructions for reproducing the ke
   - [2.1 Artifact Claims](#21-artifact-claims)
   - [2.2 Before Running Experiments](#22-before-running-experiments)
   - [2.3 Reproducing Experimental Results](#23-reproducing-experimental-results)
-    - [Claim 1 (Figures 4 and 5)](#-claim-1-figures-4-and-5)
-    - [Claim 2 (Figures 8 and 9)](#-claim-2-figures-8-and-9)
-    - [Claim 3 (Figure 11)](#-claim-3-figure-11)
+    - [Claim 1 (Figures 4 and 5)](#-claim-1-traditional-monitoring-agents-cannot-achieve-low-latency-and-low-interference-monitoring)
+    - [Claim 2 (Figures 8 and 9)](#-claim-2-x-monitor-achieves-low-latency-monitoring-at-sub-second-monitoring-intervals)
+    - [Claim 3 (Figure 11)](#-claim-3-x-monitor-achieves-low-performance-interference-with-the-monitored-application-at-sub-second-monitoring-intervals)
 - [Troubleshooting](#troubleshooting)
 
 ## Access
@@ -42,13 +43,6 @@ enabled, so you will not need to enter a password.
 
 ## Experimental Environment
 
-Both machines are ready to use. We have installed the kernels, toolchains,
-dependencies, and patched software and configured the network. AEC reviewers
-can skip setup and proceed to the [Basic Functionality Test](#11-basic-functionality-test).
-
-To build the full environment on your own Server and Client, follow the
-[Manual Setup Guide](docs/setup.md).
-
 ### ▪ System Architecture
 
 The **Server** runs Memcached and X-Monitor. The **Client** generates
@@ -57,8 +51,8 @@ network port. Both ports on each machine operate at 100 Gb/s.
 
 ```text
 Client                                             Server
-mutilate          <--- TCP workload (MTU 1500) ---> Memcached
-Monitoring client <--- UDP metrics  (MTU 9000) ---> X-Monitor (XDP)
+mutilate          <--- TCP workload ---> Memcached
+Monitoring client <--- UDP metrics  ---> X-Monitor (XDP)
 ```
 
 On startup, Memcached registers its metric locations with the patched
@@ -79,6 +73,15 @@ Both machines run Ubuntu 24.04 LTS.
 
 The Git submodules in [`vanilla/`](vanilla/) pin the upstream revisions.
 [`patches/`](patches/) contains the changes we apply to Linux, LLVM, Memcached, and Netdata on the Server.
+
+## Environment Setup
+
+Both machines are ready to use. We have installed the kernels, toolchains,
+dependencies, and patched software and configured the network. AEC reviewers
+can skip setup and proceed to the [Basic Functionality Test](#11-basic-functionality-test).
+
+To build the full environment on your own Server and Client, follow the
+[Manual Setup Guide](docs/setup.md).
 
 ## 1. Getting Started Instructions
 
@@ -161,9 +164,9 @@ Compute time includes startup, measurement, and cleanup.
 
 | Claim | Figures | Human Time | Compute Time |
 | --- | --- | ---: | ---: |
-| [Claim 1](#-claim-1-figures-4-and-5) | 4 and 5 | ~5 min | ~10 min |
-| [Claim 2](#-claim-2-figures-8-and-9) | 8 and 9 | ~5 min | ~40 min |
-| [Claim 3](#-claim-3-figure-11) | 11 | ~5 min | ~45 min |
+| [Claim 1](#-claim-1-traditional-monitoring-agents-cannot-achieve-low-latency-and-low-interference-monitoring) | 4 and 5 | ~5 min | ~10 min |
+| [Claim 2](#-claim-2-x-monitor-achieves-low-latency-monitoring-at-sub-second-monitoring-intervals) | 8 and 9 | ~5 min | ~40 min |
+| [Claim 3](#-claim-3-x-monitor-achieves-low-performance-interference-with-the-monitored-application-at-sub-second-monitoring-intervals) | 11 | ~5 min | ~45 min |
 | **Total** | | **~15 min** | **~1 h 35 min** |
 
 Monitoring latency takes about one minute of sampling per configuration
@@ -204,7 +207,7 @@ and plot directory (`figures/out/claimN/`), where `N` is the claim number.
 Each claim can be evaluated independently. Run the commands in order on the
 **Server**. Wait for each measurement to finish successfully before plotting.
 
-#### ◆ Claim 1 (Figures 4 and 5)
+#### 🔷 Claim 1: Traditional monitoring agents cannot achieve low-latency and low-interference monitoring.
 
 Measure Netdata with its default scheduling policy and a 100 ms interval.
 Both experiments collect Memcached user metrics.
@@ -239,7 +242,7 @@ python3 scripts/monitoring_interference.py --claim 1
 > can vary between runs. Bars show the mean of five trials and error bars
 > show one sample standard deviation.
 
-#### ◆ Claim 2 (Figures 8 and 9)
+#### 🔷 Claim 2: X-Monitor achieves low-latency monitoring at sub-second monitoring intervals.
 
 Compare X-Monitor against three Netdata configurations (default, nice −19,
 and FIFO priority 99). All use a 100 ms monitoring interval.
@@ -260,7 +263,7 @@ panels use 500, 1,000, and 2,000 backends.
 > stay near the left edge across all six panels, even at 2,000 backends.
 > Follow the breaks in the time axis to see Netdata's longest delays.
 
-#### ◆ Claim 3 (Figure 11)
+#### 🔷 Claim 3: X-Monitor achieves low performance interference with the monitored application at sub-second monitoring intervals.
 
 Measure Memcached performance with and without monitoring for both kernel
 and user metrics. Compare X-Monitor at 100 ms with Netdata at 1,000 ms
