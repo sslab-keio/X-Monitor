@@ -30,6 +30,7 @@ remote_mutilate_dir = root_dir / "vanilla/mutilate"
 xmonitor_dir = root_dir / "src/xdp"
 result_dir = "test-ae"
 netdata_startup_wait_sec = 10
+process_exit_timeout_sec = 10
 local_processes = ("netdata", "frontend", "backend", "memcached")
 # Linux process names are limited to 15 characters.
 remote_processes = ("client", "client_x-monito", "client_netdata", "mutilate")
@@ -478,10 +479,10 @@ def run_one_experiment(config, placement, irq_dir):
                          frontend_proc, memcached_proc]:
                 if proc is not None:
                     try:
-                        proc.wait(timeout=5)
+                        proc.wait(timeout=process_exit_timeout_sec)
                     except subprocess.TimeoutExpired:
                         proc.terminate()
-                        proc.wait(timeout=5)
+                        proc.wait(timeout=process_exit_timeout_sec)
 
 
 def run_experiments(selected, output_dir):
