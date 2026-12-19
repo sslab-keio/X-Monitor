@@ -1,0 +1,355 @@
+diff --git a/items.c b/items.c
+index b0b5a8a..15b9435 100644
+--- a/items.c
++++ b/items.c
+@@ -22,31 +22,6 @@ static void item_unlink_q(item *it);
+ 
+ static unsigned int lru_type_map[4] = {HOT_LRU, WARM_LRU, COLD_LRU, TEMP_LRU};
+ 
+-#define LARGEST_ID POWER_LARGEST
+-typedef struct {
+-    uint64_t evicted;
+-    uint64_t evicted_nonzero;
+-    uint64_t reclaimed;
+-    uint64_t outofmemory;
+-    uint64_t tailrepairs;
+-    uint64_t expired_unfetched; /* items reclaimed but never touched */
+-    uint64_t evicted_unfetched; /* items evicted but never touched */
+-    uint64_t evicted_active; /* items evicted that should have been shuffled */
+-    uint64_t crawler_reclaimed;
+-    uint64_t crawler_items_checked;
+-    uint64_t lrutail_reflocked;
+-    uint64_t moves_to_cold;
+-    uint64_t moves_to_warm;
+-    uint64_t moves_within_lru;
+-    uint64_t direct_reclaims;
+-    uint64_t hits_to_hot;
+-    uint64_t hits_to_warm;
+-    uint64_t hits_to_cold;
+-    uint64_t hits_to_temp;
+-    uint64_t mem_requested;
+-    rel_time_t evicted_time;
+-} itemstats_t;
+-
+ static item *heads[LARGEST_ID];
+ static item *tails[LARGEST_ID];
+ static itemstats_t itemstats[LARGEST_ID];
+@@ -723,7 +698,6 @@ void fill_item_stats_automove(item_stats_automove *am) {
+ }
+ 
+ void item_stats_totals(ADD_STAT add_stats, void *c) {
+-    itemstats_t totals;
+     memset(&totals, 0, sizeof(itemstats_t));
+     int n;
+     for (n = 0; n < MAX_NUMBER_OF_SLAB_CLASSES; n++) {
+diff --git a/memcached.c b/memcached.c
+index 1858d02..96f19dd 100644
+--- a/memcached.c
++++ b/memcached.c
+@@ -18,6 +18,8 @@
+ #include "authfile.h"
+ #include "restart.h"
+ #include "slabs_mover.h"
++#include <linux/xmon.h>
++#include <sys/ioctl.h>
+ #include <sys/stat.h>
+ #include <sys/socket.h>
+ #include <sys/un.h>
+@@ -46,6 +48,14 @@
+ #include <assert.h>
+ #include <sysexits.h>
+ #include <stddef.h>
++#include <unistd.h>
++
++#ifndef XMON_IOC_GET_ID
++#define XMON_IOC_GET_ID _IOR(XMON_IOC_MAGIC, 4, __u32)
++#endif
++#ifndef XMON_IOC_REGISTER
++#define XMON_IOC_REGISTER _IO(XMON_IOC_MAGIC, 5)
++#endif
+ 
+ #ifdef HAVE_GETOPT_LONG
+ #include <getopt.h>
+@@ -102,12 +112,34 @@ static void complete_nread(conn *c);
+ static void conn_free(conn *c);
+ 
+ /** exported globals **/
+-struct stats stats;
+-struct stats_state stats_state;
+-struct settings settings;
++#define XMON_PAGE_ALIGNED __attribute__((aligned(4096)))
++struct stats stats XMON_PAGE_ALIGNED;
++struct stats_state stats_state XMON_PAGE_ALIGNED;
++struct settings settings XMON_PAGE_ALIGNED;
++struct rusage rusage XMON_PAGE_ALIGNED;
++struct thread_stats thread_stats XMON_PAGE_ALIGNED;
++struct slab_stats slab_stats XMON_PAGE_ALIGNED;
++itemstats_t totals XMON_PAGE_ALIGNED;
++static int xmon_fd = -1;
++static char xmon_id_path[128];
+ time_t process_started;     /* when the process was started */
+ conn **conns;
+ 
++_Static_assert(offsetof(struct stats, slab_reassign_last_busy_status) == 168,
++        "unexpected xmon stats layout");
++_Static_assert(offsetof(struct stats_state, extstore_memory_pressure) + sizeof(float) == 56,
++        "unexpected xmon stats_state layout");
++_Static_assert(offsetof(struct settings, udpport) == 24,
++        "unexpected xmon settings layout");
++_Static_assert(sizeof(struct timeval) * 2 == 32,
++        "unexpected xmon rusage layout");
++_Static_assert(offsetof(struct thread_stats, lru_hits) + 3 * sizeof(uint64_t) == 216,
++        "unexpected xmon thread_stats layout");
++_Static_assert(sizeof(struct slab_stats) == 64,
++        "unexpected xmon slab_stats layout");
++_Static_assert(offsetof(itemstats_t, evicted_nonzero) == 96,
++        "unexpected xmon totals layout");
++
+ #ifdef EXTSTORE
+ /* hoping this is temporary; I'd prefer to cut globals, but will complete this
+  * battle another day.
+@@ -191,6 +223,57 @@ rel_time_t realtime(const time_t exptime) {
+     }
+ }
+ 
++static int xmon_set_elem(uint32_t idx, const void *addr, uint32_t size) {
++    struct xmon_ioc_set_elem elem = {
++        .idx = idx,
++        .head_addr = (uint64_t)(uintptr_t)addr,
++        .size = size,
++    };
++
++    return ioctl(xmon_fd, XMON_IOC_SET_ELEM, &elem);
++}
++
++static void xmon_register_metrics(void) {
++    uint32_t count = 7;
++    uint32_t id = 0;
++    FILE *id_file;
++
++    xmon_fd = socket(AF_UNIX, SOCK_DGRAM, 0);
++    if (xmon_fd < 0) {
++        fprintf(stderr, "xmon: cannot create AF_UNIX registration socket: %s\n",
++                strerror(errno));
++        return;
++    }
++
++    if (ioctl(xmon_fd, XMON_IOC_CREATE, &count) < 0 ||
++            xmon_set_elem(0, &stats, 168) < 0 ||
++            xmon_set_elem(1, &stats_state, 56) < 0 ||
++            xmon_set_elem(2, &settings, 24) < 0 ||
++            xmon_set_elem(3, &rusage, 32) < 0 ||
++            xmon_set_elem(4, &thread_stats, 216) < 0 ||
++            xmon_set_elem(5, &slab_stats, 64) < 0 ||
++            xmon_set_elem(6, &totals, 96) < 0 ||
++            ioctl(xmon_fd, XMON_IOC_REGISTER) < 0 ||
++            ioctl(xmon_fd, XMON_IOC_GET_ID, &id) < 0) {
++        fprintf(stderr, "xmon: metric registration failed: %s\n",
++                strerror(errno));
++        close(xmon_fd);
++        xmon_fd = -1;
++        return;
++    }
++
++    snprintf(xmon_id_path, sizeof(xmon_id_path),
++            "/tmp/xmon-memcached-%ld.id", (long)getpid());
++    id_file = fopen(xmon_id_path, "w");
++    if (!id_file) {
++        fprintf(stderr, "xmon: cannot write %s: %s\n",
++                xmon_id_path, strerror(errno));
++        return;
++    }
++    fprintf(id_file, "%d %u\n", settings.port, id);
++    fclose(id_file);
++}
++
+ static void stats_init(void) {
+     memset(&stats, 0, sizeof(struct stats));
+     memset(&stats_state, 0, sizeof(struct stats_state));
+@@ -1748,13 +1831,10 @@ void server_stats(ADD_STAT add_stats, void *c) {
+     pid_t pid = getpid();
+     rel_time_t now = current_time;
+ 
+-    struct thread_stats thread_stats;
+     threadlocal_stats_aggregate(&thread_stats);
+-    struct slab_stats slab_stats;
+     slab_stats_aggregate(&thread_stats, &slab_stats);
+ #ifndef WIN32
+-    struct rusage usage;
+-    getrusage(RUSAGE_SELF, &usage);
++    getrusage(RUSAGE_SELF, &rusage);
+ #endif /* !WIN32 */
+ 
+     STATS_LOCK();
+@@ -1768,11 +1848,11 @@ void server_stats(ADD_STAT add_stats, void *c) {
+ 
+ #ifndef WIN32
+     append_stat("rusage_user", add_stats, c, "%ld.%06ld",
+-                (long)usage.ru_utime.tv_sec,
+-                (long)usage.ru_utime.tv_usec);
++                (long)rusage.ru_utime.tv_sec,
++                (long)rusage.ru_utime.tv_usec);
+     append_stat("rusage_system", add_stats, c, "%ld.%06ld",
+-                (long)usage.ru_stime.tv_sec,
+-                (long)usage.ru_stime.tv_usec);
++                (long)rusage.ru_stime.tv_sec,
++                (long)rusage.ru_stime.tv_usec);
+ #endif /* !WIN32 */
+ 
+     APPEND_STAT("max_connections", "%d", settings.maxconns);
+@@ -6083,6 +6163,7 @@ int main (int argc, char **argv) {
+         }
+     }
+ #endif
++    xmon_register_metrics();
+     clock_handler(0, 0, 0);
+ 
+     /* create unix mode sockets after dropping privileges */
+@@ -6223,6 +6304,13 @@ int main (int argc, char **argv) {
+     /* cleanup base */
+     event_base_free(main_base);
+ 
++    if (xmon_fd >= 0) {
++        close(xmon_fd);
++    }
++    if (xmon_id_path[0] != '\0') {
++        unlink(xmon_id_path);
++    }
++
+     free(meta);
+ 
+     return retval;
+diff --git a/memcached.h b/memcached.h
+index 3f536f7..4ee9c50 100644
+--- a/memcached.h
++++ b/memcached.h
+@@ -233,6 +233,32 @@ enum bin_substates {
+     bin_reading_touch_key,
+ };
+ 
++#define LARGEST_ID POWER_LARGEST
++typedef struct {
++    uint64_t evicted;
++    uint64_t reclaimed;
++    uint64_t expired_unfetched;
++    uint64_t evicted_unfetched;
++    uint64_t evicted_active;
++    uint64_t crawler_reclaimed;
++    uint64_t crawler_items_checked;
++    uint64_t lrutail_reflocked;
++    uint64_t moves_to_cold;
++    uint64_t moves_to_warm;
++    uint64_t moves_within_lru;
++    uint64_t direct_reclaims;
++    uint64_t evicted_nonzero;
++    uint64_t tailrepairs;
++    uint64_t outofmemory;
++    uint64_t hits_to_hot;
++    uint64_t hits_to_warm;
++    uint64_t hits_to_cold;
++    uint64_t hits_to_temp;
++    uint64_t mem_requested;
++    rel_time_t evicted_time;
++} itemstats_t;
++extern itemstats_t totals;
++
+ enum protocol {
+     ascii_prot = 3, /* arbitrary value. */
+     binary_prot,
+@@ -366,22 +392,22 @@ struct slab_stats {
+  * Stats stored per-thread.
+  */
+ struct thread_stats {
+-    pthread_mutex_t   mutex;
+ #define X(name) uint64_t    name;
+     THREAD_STATS_FIELDS
++    uint64_t lru_hits[POWER_LARGEST];
++    uint64_t read_buf_count;
++    uint64_t read_buf_bytes;
++    uint64_t read_buf_bytes_free;
++    struct slab_stats slab_stats[MAX_NUMBER_OF_SLAB_CLASSES];
+ #ifdef EXTSTORE
+     EXTSTORE_THREAD_STATS_FIELDS
+ #endif
++    pthread_mutex_t   mutex;
+ #ifdef PROXY
+     PROXY_THREAD_STATS_FIELDS
+     int64_t proxy_req_active;
+ #endif
+ #undef X
+-    struct slab_stats slab_stats[MAX_NUMBER_OF_SLAB_CLASSES];
+-    uint64_t lru_hits[POWER_LARGEST];
+-    uint64_t read_buf_count;
+-    uint64_t read_buf_bytes;
+-    uint64_t read_buf_bytes_free;
+ };
+ 
+ /**
+@@ -400,7 +426,6 @@ struct stats {
+     uint64_t      slab_reassign_busy_items; /* valid temporarily unmovable */
+     uint64_t      slab_reassign_busy_deletes; /* refcounted items killed */
+     uint64_t      slab_reassign_busy_nomem; /* valid items lost during slab move */
+-    const char *  slab_reassign_last_busy_status; /* text of last busy item status */
+     uint64_t      lru_crawler_starts; /* Number of item crawlers kicked off */
+     uint64_t      lru_maintainer_juggles; /* number of LRU bg pokes */
+     uint64_t      time_in_listen_disabled_us;  /* elapsed time in microseconds while server unable to process new connections */
+@@ -408,6 +433,9 @@ struct stats {
+     uint64_t      log_worker_written; /* logs written by worker threads */
+     uint64_t      log_watcher_skipped; /* logs watchers missed */
+     uint64_t      log_watcher_sent; /* logs sent to watcher buffers */
++    uint64_t      unexpected_napi_ids;  /* see doc/napi_ids.txt */
++    uint64_t      round_robin_fallback; /* see doc/napi_ids.txt */
++    const char *  slab_reassign_last_busy_status; /* text of last busy item status */
+ #ifdef EXTSTORE
+     uint64_t      extstore_compact_lost; /* items lost because they were locked */
+     uint64_t      extstore_compact_rescues; /* items re-written during compaction */
+@@ -421,8 +449,6 @@ struct stats {
+     uint64_t      ssl_new_sessions; /* successfully negotiated new (non-reused) TLS sessions */
+ #endif
+     struct timeval maxconns_entered;  /* last time maxconns entered */
+-    uint64_t      unexpected_napi_ids;  /* see doc/napi_ids.txt */
+-    uint64_t      round_robin_fallback; /* see doc/napi_ids.txt */
+ };
+ 
+ /**
+@@ -434,7 +460,6 @@ struct stats_state {
+     uint64_t      curr_bytes;
+     uint64_t      curr_conns;
+     uint64_t      hash_bytes;       /* size used for hash tables */
+-    float         extstore_memory_pressure; /* when extstore might memory evict */
+     unsigned int  conn_structs;
+     unsigned int  reserved_fds;
+     unsigned int  hash_power_level; /* Better hope it's not over 9000 */
+@@ -443,6 +468,7 @@ struct stats_state {
+     bool          accepting_conns;  /* whether we are currently accepting */
+     bool          slab_reassign_running; /* slab reassign in progress */
+     bool          lru_crawler_running; /* crawl in progress */
++    float         extstore_memory_pressure; /* when extstore might memory evict */
+ };
+ 
+ #define MAX_VERBOSITY_LEVEL 2
+@@ -454,6 +480,8 @@ struct stats_state {
+ struct settings {
+     size_t maxbytes;
+     int maxconns;
++    int num_threads;        /* number of worker (without dispatcher) libevent threads to run */
++    bool maxconns_fast;     /* Whether or not to early close connections */
+     int port;
+     int udpport;
+     char *inter;
+@@ -465,7 +493,6 @@ struct settings {
+     int access;  /* access mask (a la chmod) for unix domain socket */
+     double factor;          /* chunk size growth factor */
+     int chunk_size;
+-    int num_threads;        /* number of worker (without dispatcher) libevent threads to run */
+     int num_threads_per_udp; /* number of worker threads serving each udp socket */
+     char prefix_delimiter;  /* character that marks a key prefix (for stats) */
+     int detail_enabled;     /* nonzero if we're collecting detailed stats */
+@@ -479,7 +506,6 @@ struct settings {
+     int slab_page_size;     /* Slab's page units. */
+     volatile sig_atomic_t sig_hup;  /* a HUP signal was received but not yet handled */
+     bool sasl;              /* SASL on/off */
+-    bool maxconns_fast;     /* Whether or not to early close connections */
+     bool lru_crawler;        /* Whether or not to enable the autocrawler thread */
+     bool lru_maintainer_thread; /* LRU maintainer background thread */
+     bool lru_segmented;     /* Use split or flat LRU's */

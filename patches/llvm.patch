@@ -1,0 +1,13 @@
+diff --git a/llvm/lib/Target/BPF/BPFRegisterInfo.cpp b/llvm/lib/Target/BPF/BPFRegisterInfo.cpp
+index 307f27802..e4a50d2c2 100644
+--- a/llvm/lib/Target/BPF/BPFRegisterInfo.cpp
++++ b/llvm/lib/Target/BPF/BPFRegisterInfo.cpp
+@@ -29,7 +29,7 @@ using namespace llvm;
+ static cl::opt<int>
+     BPFStackSizeOption("bpf-stack-size",
+                        cl::desc("Specify the BPF stack size limit"),
+-                       cl::init(512));
++                       cl::init(7440*100));
+ 
+ BPFRegisterInfo::BPFRegisterInfo()
+     : BPFGenRegisterInfo(BPF::R0) {}
